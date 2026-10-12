@@ -1,0 +1,184 @@
+# MongoDB design
+
+Implementation: `database/mongodb/setup/01_collections.js` (validators, indexes)
+Tests: `database/mongodb/tests/01_schema_checks.js`
+
+## 1. Why MongoDB at all
+
+PostgreSQL is RoofLens's system of record. MongoDB is used where its model fits
+the access pattern better, not as a copy of the relational schema:
+
+| Need | Why a document fits better |
+|---|---|
+| Block detail page | Everything about one building in **one read**, instead of a 6-table join plus aggregates on every page view |
+| Amenities | Four kinds of place with **different fields** (MRT lines, school CCAs, hawker stall counts) in one collection behind one geo index |
+| Reviews | User-generated, **variable structure** (optional per-aspect ratings, free tags) |
+| Search events | **High-volume, append-only**, expires after 90 days |
+
+## 2. Collections
+
+| Collection | Owner | Pattern | Documents |
+|---|---|---|---|
+| `block_profiles` | Projection of Postgres (+ review summary) | Extended reference, computed, subset | ~10,000, one per building |
+| `amenities` | Projection of Postgres silver | Polymorphic | ~1,000–1,500 |
+| `market_snapshots` | Projection of Postgres silver | Bucket (one doc per town × type × year) | up to ~7,000 |
+| `reviews` | **MongoDB** | Referenced (one doc per review) | grows with use |
+| `search_events` | **MongoDB** | Time-series + TTL | grows, auto-expires |
+
+### 2.1 `block_profiles`
+
+```js
+{
+  _id: 4021,                                   // = silver.block.block_id (same key in both DBs)
+  address: { block_no: "406", street_name: "ANG MO KIO AVE 10", town: "ANG MO KIO" },
+  lease_commence_year: 1979,
+  location: { type: "Point", coordinates: [103.8545, 1.3621] },   // [lng, lat]
+  price_summary: [                             // last 24 months, one entry per flat type
+    { flat_type: "3 ROOM", txn_count: 14, median_price: 412000, median_psm: 6058.8 },
+    { flat_type: "4 ROOM", txn_count: 6,  median_price: 598000, median_psm: 6293.1 }
+  ],
+  amenities: {
+    nearest: [ { amenity_id: "mrt:NS16", type: "mrt", name: "Ang Mo Kio", distance_m: 340 } ],
+    within_1km: { mrt: 1, school: 3, hawker: 2, park: 1 }
+  },
+  reviews: { count: 12, rating_sum: 47, recent: [ /* latest 3 reviews */ ] },
+  sync: { source_version: 17, synced_at: ISODate("2026-10-13T02:00:00Z") }
+}
+```
+
+- **Extended reference:** address and town are copied in, so the page never joins.
+- **Computed:** medians and amenity counts are precomputed by the sync job, not at read time.
+- **Subset:** only the 3 most recent reviews are embedded; the rest stay in `reviews`.
+  Embedding all reviews would make the document grow without limit.
+- `price_summary` is an **array**, not an object keyed by flat type, so one
+  multikey index can answer "blocks with a 4-room median under $600k".
+
+### 2.2 `amenities` (polymorphic)
+
+```js
+{ _id: "mrt:NS16",    type: "mrt",    name: "Ang Mo Kio",   location: {...}, lines: ["NS"] }
+{ _id: "school:amkp", type: "school", name: "Ang Mo Kio Primary", location: {...},
+  level: "primary", ccas: ["Robotics", "Choir"], programmes: [] }
+{ _id: "hawker:amk628", type: "hawker", name: "628 Ang Mo Kio", location: {...}, stalls: 42 }
+```
+
+The relational equivalent is an ISA hierarchy (Amenity → MRT | School | Hawker |
+Park), which needs one table per subtype plus joins. Here one collection and one
+compound `{type, location: 2dsphere}` index serve "nearest X of any type". The
+validator still enforces per-type rules with `anyOf` (an MRT station must have
+`lines`, a school must have a `level`).
+
+### 2.3 `reviews`
+
+```js
+{ _id: ObjectId(...), block_id: 4021, user_id: 88, rating: 4,
+  aspects: { noise: 3, cleanliness: 5 },        // optional, any aspect name
+  tags: ["quiet", "near mrt"], text: "...", created_at: ISODate(...),
+  helpful_votes: 2, status: "visible" }
+```
+
+- **Unique index `{user_id, block_id}`:** one review per user per block, enforced by the database.
+- `{block_id, created_at: -1}` serves "latest reviews for this block" in index order.
+
+### 2.4 `market_snapshots` (bucket)
+
+```js
+{ town: "TAMPINES", flat_type: "4 ROOM", year: 2024,
+  months: [ { month: 1, txn_count: 31, median_price: 556000, median_psm: 5346.2 }, ... ] }
+```
+
+A 10-year trend for one town and flat type reads **10 documents instead of 120**.
+
+### 2.5 `search_events` (time-series)
+
+```js
+{ ts: ISODate(...), meta: { session_id: "...", user_id: 88 },
+  filters: { town: "TAMPINES", flat_type: "4 ROOM", budget_max: 650000 },
+  results_count: 23, latency_ms: 41 }
+```
+
+Stored as a native time-series collection (compressed internally), with a TTL
+that deletes events after 90 days. Feeds "most-searched towns this week".
+
+## 3. Validation
+
+Every collection has a `$jsonSchema` validator (`validationLevel: strict`).
+Rules worth noting:
+
+- **Singapore bounding box on every GeoJSON point.** GeoJSON is `[longitude, latitude]`;
+  swapping them is a common bug. The validator rejects any point outside
+  103.55–104.10 E / 1.15–1.48 N, so a swapped pair fails at insert time.
+- Integer fields require `int`/`long`, not `double`, so a lease year sent as a
+  float (e.g. `1985.0` from Python) is rejected.
+- Embedded `reviews.recent` is capped at 3 items, enforcing the subset pattern.
+
+`tests/01_schema_checks.js` attempts one valid and several invalid inserts per
+collection and checks each is accepted or rejected as designed.
+
+## 4. Shared-data consistency rules
+
+**Rule 1: every piece of data has exactly one owner.**
+
+| Data | Owner | Copies |
+|---|---|---|
+| Transactions, buildings, streets, towns, amenities (ingested data) | Postgres silver | Projected into `block_profiles`, `amenities`, `market_snapshots` |
+| Users, watchlists, price alerts | Postgres | None |
+| Reviews | MongoDB `reviews` | Summary + 3 latest in `block_profiles.reviews` |
+| Search events | MongoDB `search_events` | None |
+
+**Rule 2: projections are never edited directly.** Only the sync job writes
+projected fields. If a projection is wrong, fix Postgres and re-sync.
+
+**Rule 3: field-level ownership inside `block_profiles`.** The sync job owns every
+field except `reviews`; the review write path owns `reviews`. The sync job
+therefore updates with `$set` on its own fields and **never** uses `replaceOne`,
+which would wipe the review summary.
+
+**Rule 4: sync is idempotent and versioned.** Each silver load gets a version
+number. The sync job upserts every building with `sync.source_version = N`,
+then deletes documents still carrying an older version (buildings that no
+longer exist). Running it twice changes nothing.
+
+**Rule 5: staleness is bounded and declared.** Projections are refreshed after
+every silver load (source data changes at most daily). Anything that needs
+read-your-own-writes, such as a user's watchlist, reads Postgres directly.
+
+**Rule 6: cross-database references are checked on write.** A review's
+`block_id` must exist (checked against `block_profiles._id`, same database, one
+indexed lookup); `user_id` comes from the authenticated session, never from the
+request body.
+
+**Rule 7: reconciliation proves it.** A scheduled check compares Postgres and
+MongoDB per building (transaction counts, medians) and recomputes each review
+summary from `reviews`, reporting any drift.
+
+**Known gap.** Saving a review is two writes (insert into `reviews`, update the
+summary in `block_profiles`). On a standalone MongoDB server these are not
+atomic; Rule 7 repairs any drift. Running MongoDB as a replica set would allow a
+multi-document transaction instead. Decision deferred until the NoSQL lectures
+cover transactions and replication.
+
+## 5. Is the NoSQL design independent of the SQL design?
+
+(The final report template asks this directly.)
+
+**Partly derived, partly independent:**
+
+- `block_profiles`, `amenities` and `market_snapshots` are **derived** from the
+  relational design by denormalisation. Conversion rules: embed what is always
+  read together (address, price summary); precompute what is expensive to join
+  or aggregate (medians, nearest amenities); bucket time series by year; keep
+  the relational primary key as `_id` so the two stores can be reconciled.
+- `reviews` and `search_events` are **independent**: they exist only in MongoDB,
+  because their variable structure and write volume suit documents better.
+
+## 6. Planned SQL vs NoSQL comparisons
+
+Each pair answers the same question in both databases, for benchmarking:
+
+| Question | PostgreSQL | MongoDB |
+|---|---|---|
+| Everything about one building | 6-table join + aggregates | `findOne({_id})` |
+| MRT stations within 800 m of a block | PostGIS `ST_DWithin` + GiST index | `$geoNear` + 2dsphere index |
+| Median price by town and distance band | `CASE` + `GROUP BY` + `PERCENTILE_CONT` | `$bucket` + `$group` |
+| 10-year trend for a town and flat type | window functions over silver | read 10 bucket documents |
