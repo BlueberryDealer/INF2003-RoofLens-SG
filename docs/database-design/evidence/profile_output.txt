@@ -1,0 +1,132 @@
+=== A. What did we load? ===
+                                  source_file                                   | row_count | first_month | last_month | rows_with_remaining_lease 
+--------------------------------------------------------------------------------+-----------+-------------+------------+---------------------------
+ Resale Flat Prices (Based on Approval Date), 1990 - 1999.csv                   |    287196 | 1990-01     | 1999-12    |                         0
+ Resale Flat Prices (Based on Approval Date), 2000 - Feb 2012.csv               |    369651 | 2000-01     | 2012-02    |                         0
+ Resale Flat Prices (Based on Registration Date), From Mar 2012 to Dec 2014.csv |     52203 | 2012-03     | 2014-12    |                         0
+ Resale Flat Prices (Based on Registration Date), From Jan 2015 to Dec 2016.csv |     37153 | 2015-01     | 2016-12    |                     37153
+ Resale flat prices based on registration date from Jan-2017 onwards.csv        |    242454 | 2017-01     | 2026-10    |                    242454
+(5 rows)
+
+=== B. Missing / blank values per column ===
+ total_rows | blank_block | blank_street | blank_price | blank_area | null_remaining_lease 
+------------+-------------+--------------+-------------+------------+----------------------
+     988657 |           0 |            0 |           0 |          0 |               709050
+(1 row)
+
+=== C. Values that will fail type casting in silver ===
+ bad_price | bad_area | bad_lease_year | bad_month 
+-----------+----------+----------------+-----------
+         0 |        0 |              0 |         0
+(1 row)
+
+=== D. Categorical spellings (look for inconsistent case / hyphens) ===
+     col      |         value          | count  
+--------------+------------------------+--------
+ flat_model   | 2-room                 |    535
+ flat_model   | 2-ROOM                 |     21
+ flat_model   | 3Gen                   |     84
+ flat_model   | Adjoined flat          |   1349
+ flat_model   | Apartment              |  27510
+ flat_model   | APARTMENT              |   9901
+ flat_model   | DBSS                   |   4114
+ flat_model   | Improved               | 182873
+ flat_model   | IMPROVED               |  73589
+ flat_model   | Improved-Maisonette    |     89
+ flat_model   | IMPROVED-MAISONETTE    |     44
+ flat_model   | Maisonette             |  18946
+ flat_model   | MAISONETTE             |  12215
+ flat_model   | Model A                | 219206
+ flat_model   | MODEL A                |  70381
+ flat_model   | Model A2               |  10781
+ flat_model   | Model A-Maisonette     |   1193
+ flat_model   | MODEL A-MAISONETTE     |    982
+ flat_model   | Multi Generation       |    277
+ flat_model   | MULTI GENERATION       |    279
+ flat_model   | New Generation         | 116969
+ flat_model   | NEW GENERATION         |  78898
+ flat_model   | Premium Apartment      |  52821
+ flat_model   | PREMIUM APARTMENT      |      6
+ flat_model   | Premium Apartment Loft |    145
+ flat_model   | Premium Maisonette     |     94
+ flat_model   | Simplified             |  36579
+ flat_model   | SIMPLIFIED             |  23258
+ flat_model   | Standard               |  26639
+ flat_model   | STANDARD               |  17375
+ flat_model   | Terrace                |    472
+ flat_model   | TERRACE                |    247
+ flat_model   | Type S1                |    531
+ flat_model   | Type S2                |    254
+ flat_type    | 1 ROOM                 |   1325
+ flat_type    | 2 ROOM                 |  13721
+ flat_type    | 3 ROOM                 | 310676
+ flat_type    | 4 ROOM                 | 379088
+ flat_type    | 5 ROOM                 | 209785
+ flat_type    | EXECUTIVE              |  73506
+ flat_type    | MULTI GENERATION       |    279
+ flat_type    | MULTI-GENERATION       |    277
+ storey_range | 01 TO 03               | 197016
+ storey_range | 01 TO 05               |   2700
+ storey_range | 04 TO 06               | 246606
+ storey_range | 06 TO 10               |   2474
+ storey_range | 07 TO 09               | 222986
+ storey_range | 10 TO 12               | 190348
+ storey_range | 11 TO 15               |   1259
+ storey_range | 13 TO 15               |  68121
+ storey_range | 16 TO 18               |  27006
+ storey_range | 16 TO 20               |    265
+ storey_range | 19 TO 21               |  12693
+ storey_range | 21 TO 25               |     92
+ storey_range | 22 TO 24               |   8275
+ storey_range | 25 TO 27               |   4011
+ storey_range | 26 TO 30               |     39
+ storey_range | 28 TO 30               |   2031
+ storey_range | 31 TO 33               |    854
+ storey_range | 31 TO 35               |      2
+ storey_range | 34 TO 36               |    762
+ storey_range | 36 TO 40               |      7
+ storey_range | 37 TO 39               |    636
+ storey_range | 40 TO 42               |    309
+ storey_range | 43 TO 45               |     84
+ storey_range | 46 TO 48               |     60
+ storey_range | 49 TO 51               |     21
+(67 rows)
+
+=== E. Candidate functional dependencies (Week 4) ===
+--- E1. (block, street_name) -> town
+ violating_addresses 
+---------------------
+                   0
+(1 row)
+
+--- E2. street_name -> town   (if this holds, town belongs on a street table)
+ street_name | towns 
+-------------+-------
+(0 rows)
+
+--- E3. (block, street_name) -> lease_commence_date
+ block |    street_name    | lease_years 
+-------+-------------------+-------------
+ 114   | JURONG EAST ST 13 | {1981,1982}
+ 21    | TEBAN GDNS RD     | {1978,2013}
+ 37    | TEBAN GDNS RD     | {1966,1981}
+(3 rows)
+
+--- E4. flat_model -> flat_type   (expected to FAIL: a model comes in several sizes)
+ models_with_multiple_types 
+----------------------------
+                         11
+(1 row)
+
+=== F. Exact duplicate rows (same _row_hash) ===
+ hashes_seen_more_than_once | extra_rows 
+----------------------------+------------
+                       1986 |       2014
+(1 row)
+
+=== G. Scale of the dimensions we are about to create ===
+ towns | streets | blocks | flat_types | flat_models 
+-------+---------+--------+------------+-------------
+    27 |     597 |  10021 |          8 |          21
+(1 row)
+

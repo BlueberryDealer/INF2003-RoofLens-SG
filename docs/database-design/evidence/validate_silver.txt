@@ -1,0 +1,38 @@
+=== 1. Row counts: bronze vs silver vs reconstructed join ===
+ bronze_rows | silver_fact_rows | reconstructed_rows 
+-------------+------------------+--------------------
+      988657 |           988657 |             988657
+(1 row)
+
+=== 2. Field-by-field: does every reconstructed row equal its bronze source? ===
+ compared_rows | town_mismatch | street_mismatch | block_mismatch | lease_year_mismatch | type_mismatch | model_mismatch | month_mismatch | storey_mismatch | area_mismatch | price_mismatch 
+---------------+---------------+-----------------+----------------+---------------------+---------------+----------------+----------------+-----------------+---------------+----------------
+        988657 |             0 |               0 |              0 |                  11 |             0 |              0 |              0 |               0 |             0 |              0
+(1 row)
+
+=== 3. Data corrections: how many rows each one changed ===
+ block_no |    street_name    | old_value | new_value | rows_corrected 
+----------+-------------------+-----------+-----------+----------------
+ 37       | TEBAN GDNS RD     | 1981      | 1966      |              1
+ 114      | JURONG EAST ST 13 | 1981      | 1982      |             10
+(2 rows)
+
+=== 4. Dimension sizes (compare with profile section G) ===
+ towns | streets | blocks | flat_types | flat_models 
+-------+---------+--------+------------+-------------
+    27 |     597 |  10022 |          7 |          21
+(1 row)
+
+=== 5. Buildings sharing an address (expect exactly one: 21 TEBAN GDNS RD) ===
+  street_name  | block_no | lease_years 
+---------------+----------+-------------
+ TEBAN GDNS RD | 21       | {1978,2013}
+(1 row)
+
+=== 6. Storage: what normalisation saved ===
+      relation       |  size  
+---------------------+--------
+ bronze.resale_raw   | 192 MB
+ silver (all tables) | 126 MB
+(2 rows)
+
