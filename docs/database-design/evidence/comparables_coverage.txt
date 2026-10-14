@@ -1,0 +1,5 @@
+ recent_sales | with_5plus_comparables | coverage_pct 
+--------------+------------------------+--------------
+        49513 |                  49172 |         99.3
+(1 row)
+
