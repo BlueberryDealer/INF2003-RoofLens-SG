@@ -45,25 +45,35 @@ expect('4 recent reviews embedded (subset max 3)', false, () => db.block_profile
 
 print('--- amenities (polymorphic)');
 expect('valid MRT station', true, () => db.amenities.insertOne(
-  { _id: 'test:mrt-near', type: 'mrt', name: 'Test Near MRT', lines: ['NS'],
+  { _id: 'test:mrt-near', type: 'mrt', name: 'Test Near MRT', station_name: 'TEST NEAR', rail_type: 'MRT', sync: {},
     location: { type: 'Point', coordinates: [103.8510, 1.3605] } }));
 expect('valid MRT station (further away, ~560 m)', true, () => db.amenities.insertOne(
-  { _id: 'test:mrt-far', type: 'mrt', name: 'Test Far MRT', lines: ['EW'],
+  { _id: 'test:mrt-far', type: 'mrt', name: 'Test Far MRT', station_name: 'TEST FAR', rail_type: 'MRT', sync: {},
     location: { type: 'Point', coordinates: [103.8540, 1.3630] } }));
 expect('valid MRT station (outside 1 km, ~1.2 km)', true, () => db.amenities.insertOne(
-  { _id: 'test:mrt-out', type: 'mrt', name: 'Test Out-of-range MRT', lines: ['CC'],
+  { _id: 'test:mrt-out', type: 'mrt', name: 'Test Out-of-range MRT', station_name: 'TEST OUT', rail_type: 'MRT', sync: {},
     location: { type: 'Point', coordinates: [103.8600, 1.3650] } }));
 expect('valid school with CCAs', true, () => db.amenities.insertOne(
-  { _id: 'test:school', type: 'school', name: 'Test Primary', level: 'primary',
+  { _id: 'test:school', type: 'school', name: 'Test Primary', level: 'primary', has_primary: true, sync: {},
     ccas: ['Robotics', 'Choir'], location: { type: 'Point', coordinates: [103.8490, 1.3590] } }));
 expect('school without level', false, () => db.amenities.insertOne(
-  { _id: 'test:school-bad', type: 'school', name: 'Bad School',
+  { _id: 'test:school-bad', type: 'school', name: 'Bad School', sync: {},
     location: { type: 'Point', coordinates: [103.85, 1.36] } }));
-expect('MRT without lines', false, () => db.amenities.insertOne(
-  { _id: 'test:mrt-bad', type: 'mrt', name: 'Bad MRT',
+expect('MRT without station_name / rail_type', false, () => db.amenities.insertOne(
+  { _id: 'test:mrt-bad', type: 'mrt', name: 'Bad MRT', sync: {},
+    location: { type: 'Point', coordinates: [103.85, 1.36] } }));
+expect('valid park (centre point + boundary)', true, () => db.amenities.insertOne(
+  { _id: 'test:park', type: 'park', name: 'Test Park', area_ha: 2.1, sync: {},
+    location: { type: 'Point', coordinates: [103.853, 1.360] },
+    boundary: { type: 'Polygon', coordinates: [[[103.852, 1.359], [103.854, 1.359], [103.854, 1.361], [103.852, 1.361], [103.852, 1.359]]] } }));
+expect('park without boundary', false, () => db.amenities.insertOne(
+  { _id: 'test:park-bad', type: 'park', name: 'Bad Park', area_ha: 2.1, sync: {},
+    location: { type: 'Point', coordinates: [103.853, 1.360] } }));
+expect('amenity without sync metadata', false, () => db.amenities.insertOne(
+  { _id: 'test:nosync', type: 'hawker', name: 'No Sync', status: 'Existing', is_open: true,
     location: { type: 'Point', coordinates: [103.85, 1.36] } }));
 expect('unknown amenity type', false, () => db.amenities.insertOne(
-  { _id: 'test:casino', type: 'casino', name: 'Nope',
+  { _id: 'test:casino', type: 'casino', name: 'Nope', sync: {},
     location: { type: 'Point', coordinates: [103.85, 1.36] } }));
 
 print('--- reviews');

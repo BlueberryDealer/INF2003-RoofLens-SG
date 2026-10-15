@@ -99,36 +99,54 @@ db.block_profiles.createIndex({ 'address.town': 1 });
 db.block_profiles.createIndex({ 'price_summary.flat_type': 1, 'price_summary.median_price': 1 });
 
 // ------------------------------------------------------------------ amenities
-// Polymorphic pattern: MRT stations, schools, hawker centres and parks share one
+// Polymorphic pattern: MRT/LRT exits, schools, hawker centres and parks share one
 // collection and one geo index, but each type carries its own fields.
-// (Relational equivalent: the ISA hierarchy Amenity -> MRT | School | Hawker | Park.)
+// (Relational equivalent: the ISA hierarchy silver.amenity -> mrt_exit | school | hawker_centre | park.)
+//
+// Revised after profiling the real data (analysis/05):
+//   * LTA's file has no line information and its records are EXITS, so an mrt
+//     document requires station_name + rail_type, not 'lines'.
+//   * MOE uses 8 level labels; they map onto the enum below.
+//   * Parks are polygons: 'location' is the park's centre (indexed, for $geoNear)
+//     and 'boundary' holds the outline. Note: $geoNear on 'location' measures to the
+//     CENTRE, while Postgres measures to the EDGE; comparisons must use one definition.
 ensureCollection('amenities', {
   validator: { $jsonSchema: {
     bsonType: 'object',
-    required: ['_id', 'type', 'name', 'location'],
+    required: ['_id', 'type', 'name', 'location', 'sync'],
     properties: {
-      _id:      { bsonType: 'string', description: 'e.g. "mrt:NS16", "school:ang-mo-kio-primary"' },
+      _id:      { bsonType: 'string', description: 'silver.amenity.source_key, e.g. "mrt_exit:21404"' },
       type:     { enum: ['mrt', 'school', 'hawker', 'park'] },
       name:     { bsonType: 'string' },
       location: sgPoint,
-      lines:      { bsonType: 'array', items: { bsonType: 'string' } },          // mrt
-      level:      { enum: ['primary', 'secondary', 'junior_college', 'mixed'] },  // school
-      ccas:       { bsonType: 'array', items: { bsonType: 'string' } },          // school
-      programmes: { bsonType: 'array', items: { bsonType: 'string' } },          // school
-      stalls:     { bsonType: INT, minimum: 0 },                                 // hawker
-      area_ha:    { bsonType: 'number', minimum: 0 },                            // park
+      boundary: { bsonType: 'object', required: ['type', 'coordinates'],
+                  properties: { type: { enum: ['Polygon', 'MultiPolygon'] } } },          // park
+      station_name: { bsonType: 'string' },                                              // mrt
+      exit_code:    { bsonType: 'string' },                                              // mrt
+      rail_type:    { enum: ['MRT', 'LRT'] },                                            // mrt
+      level:      { enum: ['primary', 'secondary', 'junior_college', 'mixed', 'centralised_institute'] },
+      has_primary: { bsonType: 'bool' },                                                 // school
+      postal_code: { bsonType: 'string', pattern: '^[0-9]{6}$' },                        // school
+      ccas:       { bsonType: 'array', items: { bsonType: 'string' } },                  // school (future)
+      programmes: { bsonType: 'array', items: { bsonType: 'string' } },                  // school (future)
+      status:     { bsonType: 'string' },                                                // hawker
+      is_open:    { bsonType: 'bool' },                                                  // hawker
+      stalls:     { bsonType: INT, minimum: 0 },                                         // hawker
+      area_ha:    { bsonType: 'number', minimum: 0 },                                    // park
+      is_nature_reserve: { bsonType: 'bool' },                                           // park
+      sync:       { bsonType: 'object' },
     },
-    // Type-specific required fields: an MRT station must list its lines,
-    // a school must state its level.
+    // Type-specific required fields.
     anyOf: [
-      { properties: { type: { enum: ['mrt'] } },    required: ['lines'] },
-      { properties: { type: { enum: ['school'] } }, required: ['level'] },
-      { properties: { type: { enum: ['hawker', 'park'] } } },
+      { properties: { type: { enum: ['mrt'] } },    required: ['station_name', 'rail_type'] },
+      { properties: { type: { enum: ['school'] } }, required: ['level', 'has_primary'] },
+      { properties: { type: { enum: ['hawker'] } }, required: ['status', 'is_open'] },
+      { properties: { type: { enum: ['park'] } },   required: ['boundary', 'area_ha'] },
     ],
   } },
 });
 db.amenities.createIndex({ type: 1, location: '2dsphere' });
-db.amenities.createIndex({ name: 'text', ccas: 'text', programmes: 'text' });
+db.amenities.createIndex({ name: 'text', station_name: 'text' });
 
 // ------------------------------------------------------------------ reviews
 // Owned by MongoDB (user-generated, variable structure). Referenced, not embedded,

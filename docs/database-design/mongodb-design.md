@@ -37,10 +37,8 @@ the access pattern better, not as a copy of the relational schema:
     { flat_type: "3 ROOM", txn_count: 14, median_price: 412000, median_psm: 6058.8 },
     { flat_type: "4 ROOM", txn_count: 6,  median_price: 598000, median_psm: 6293.1 }
   ],
-  amenities: {
-    nearest: [ { amenity_id: "mrt:NS16", type: "mrt", name: "Ang Mo Kio", distance_m: 340 } ],
-    within_1km: { mrt: 1, school: 3, hawker: 2, park: 1 }
-  },
+  amenities: { nearest_m: { mrt: 340, school: 210, hawker: 450, park: 120 } },
+  remaining_lease_years: 52,                    // computed pattern: derived, stored on purpose
   reviews: { count: 12, rating_sum: 47, recent: [ /* latest 3 reviews */ ] },
   sync: { source_version: 17, synced_at: ISODate("2026-10-13T02:00:00Z") }
 }
@@ -56,17 +54,31 @@ the access pattern better, not as a copy of the relational schema:
 ### 2.2 `amenities` (polymorphic)
 
 ```js
-{ _id: "mrt:NS16",    type: "mrt",    name: "Ang Mo Kio",   location: {...}, lines: ["NS"] }
-{ _id: "school:amkp", type: "school", name: "Ang Mo Kio Primary", location: {...},
-  level: "primary", ccas: ["Robotics", "Choir"], programmes: [] }
-{ _id: "hawker:amk628", type: "hawker", name: "628 Ang Mo Kio", location: {...}, stalls: 42 }
+{ _id: "mrt_exit:21404", type: "mrt", name: "SPRINGLEAF MRT STATION Exit 1", location: {...},
+  station_name: "SPRINGLEAF", exit_code: "Exit 1", rail_type: "MRT" }
+{ _id: "school:738907:ADMIRALTY PRIMARY SCHOOL", type: "school", name: "...", location: {...},
+  level: "primary", has_primary: true, postal_code: "738907" }
+{ _id: "hawker:119478", type: "hawker", name: "Tiong Bahru Market", location: {...},
+  status: "Existing", is_open: true, stalls: 83 }
+{ _id: "park:170541", type: "park", name: "...", location: {...},   // a point INSIDE the park
+  boundary: { type: "MultiPolygon", ... }, area_ha: 4.6, is_nature_reserve: false }
 ```
 
-The relational equivalent is an ISA hierarchy (Amenity → MRT | School | Hawker |
-Park), which needs one table per subtype plus joins. Here one collection and one
-compound `{type, location: 2dsphere}` index serve "nearest X of any type". The
-validator still enforces per-type rules with `anyOf` (an MRT station must have
-`lines`, a school must have a `level`).
+The relational equivalent is the ISA hierarchy in silver (`silver.amenity` ->
+`mrt_exit | school | hawker_centre | park`), which needs one table per subtype
+plus joins. Here one collection and one compound `{type, location: 2dsphere}`
+index serve "nearest X of any type", and the validator enforces per-type rules
+with `anyOf`.
+
+**Revised after profiling the real data:** the first design required MRT
+`lines`, but LTA's file has no line information and its records are exits, so
+an MRT document requires `station_name` and `rail_type` instead. MOE's 8 level
+labels map onto 5 values. Parks are polygons, so `location` holds a point inside
+the park (for the index) and `boundary` the outline.
+
+**Modelling difference to state in comparisons:** `$geoNear` on `location`
+measures to a park's interior point; Postgres measures to the park's **edge**.
+Benchmarks comparing the two must use the same definition.
 
 ### 2.3 `reviews`
 
