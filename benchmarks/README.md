@@ -53,14 +53,28 @@ make it a fair three-way comparison.)
   in PostGIS), but the radii can differ slightly.
 - **Park distance is not benchmarked:** Postgres measures to a park's edge,
   MongoDB's `$geoNear` to a point inside it. Different questions.
-- **Indexes as of this run:** `silver.resale_transaction` deliberately has **no
-  secondary indexes** yet, so `pg_silver` scans the sales table. This is the
-  baseline for the index experiments below, not the best Postgres can do.
+- **Indexes:** since migration 017, `silver.resale_transaction` has two
+  secondary indexes, `(sale_month)` and `(block_id, sale_month) INCLUDE
+  (flat_type_id, resale_price)`, chosen from the two experiments below. Results
+  from before 017 ran with no secondary indexes (`pg_silver` scanned the table);
+  say which state a result comes from. After a reload, run
+  `VACUUM ANALYZE silver.resale_transaction;` before benchmarking, so the
+  index-only scans don't have to visit the table.
 
 ## Planned experiments (each: change one thing, re-run, compare)
 
-1. Index `silver.resale_transaction (block_id)` → effect on `block_detail / pg_silver`.
-2. Index `silver.resale_transaction (sale_month)` and a composite for town/type → `trend_10y`.
+1. **Index experiment** (`index_experiment.py`): adds indexes to
+   `silver.resale_transaction` one step at a time (`sale_month`; then
+   `(block_id, sale_month)`; then a covering version) and records timings, index
+   size and the query plan per step. It drops the permanent 017 indexes first
+   (true baseline) and always restores them at the end.
+   Result: `(sale_month)` alone cut the building query 65.5 → 8.9 ms (finding the
+   latest month was most of the cost); the covering index gave index-only scans
+   (block 0.26 ms, trend 7.9 ms).
+2. **Write cost** (`write_cost.py`): times a full reload (`CALL silver.load_resale()`)
+   with no indexes, with the indexes maintained during the load, and with
+   drop → load → rebuild. Result: +9% and a 52.5 MB index when maintained, +2% and
+   42.4 MB when rebuilt, so `silver.load_resale()` now drops and rebuilds them.
 3. Scale: run at 100k / 500k / full rows (`CALL silver.load_resale(NULL, 'YYYY-MM')`
    loads a subset) to see how each variant grows with data size.
 
