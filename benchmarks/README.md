@@ -18,12 +18,15 @@ from the official run: they are evidence for the report.
 |---|---|---|
 | `block_detail` | Everything about one building: address, lease, recent prices per flat type, nearest amenities | `pg_silver`: computed live from normalised silver tables · `pg_gold`: precomputed materialized views · `mongo`: one `findOne` |
 | `mrt_800m` | MRT exits within 800 m of a building, nearest first | `pg_postgis`: `ST_DWithin` + GiST · `mongo_geonear`: `$geoNear` + 2dsphere |
-| `trend_10y` | Monthly median price for a town and flat type, last 10 years | `pg_silver`: aggregate over the sales table · `mongo_buckets`: read 10 yearly bucket documents |
+| `trend_10y` | Monthly median price for a town and flat type, last 10 years | `pg_silver`: aggregate over the sales table · `pg_gold`: precomputed monthly view (migration 016) · `mongo_buckets`: read 10 yearly bucket documents |
 | `budget_search` | Buildings in a town whose recent 4-room median is within budget | `pg_gold`: join + filter · `mongo`: `$elemMatch` on `price_summary` |
 
-`block_detail` has three variants on purpose. `pg_silver` vs `pg_gold` measures
+`block_detail` and `trend_10y` have three variants on purpose. `pg_silver` vs `pg_gold` measures
 what **precomputing** buys; `pg_gold` vs `mongo` measures what the **document
 model** buys on top. With only two variants those two effects are blurred together.
+(The first version of `trend_10y` had only `pg_silver` and `mongo_buckets`, which
+compared live computation against precomputed documents; `pg_gold` was added to
+make it a fair three-way comparison.)
 
 ## Fairness rules
 

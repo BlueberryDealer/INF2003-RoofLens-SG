@@ -184,8 +184,24 @@ SQL_TREND = """
 """
 
 
-def trend_pg(pg, q):
-    return [(r["year"], r["month"], r["txn_count"], r2(r["median_price"])) for r in pg.execute(SQL_TREND, q)]
+SQL_TREND_GOLD = """
+    -- Reads the PRECOMPUTED monthly view (migration 016): the SQL equivalent of
+    -- MongoDB's yearly buckets.
+    SELECT extract(year FROM m.sale_month)::int AS year, extract(month FROM m.sale_month)::int AS month,
+           m.txn_count, m.median_price
+    FROM gold.market_monthly m
+    JOIN silver.town tw USING (town_id)
+    JOIN silver.flat_type ft USING (flat_type_id)
+    WHERE tw.town_name = %(town)s AND ft.name = %(flat_type)s
+      AND m.sale_month >= make_date(%(from_year)s, 1, 1)
+    ORDER BY m.sale_month
+"""
+
+
+def trend_pg(sql):
+    def run(pg, q):
+        return [(r["year"], r["month"], r["txn_count"], r2(r["median_price"])) for r in pg.execute(sql, q)]
+    return run
 
 
 def trend_mongo(mdb, q):
@@ -252,7 +268,8 @@ WORKLOADS = {
                                      "mongo": ("mongo", block_mongo)}, None),
     "mrt_800m": (sample_locations, {"pg_postgis": ("pg", mrt_pg),
                                     "mongo_geonear": ("mongo", mrt_mongo)}, mrt_agree),
-    "trend_10y": (sample_town_types, {"pg_silver": ("pg", trend_pg),
+    "trend_10y": (sample_town_types, {"pg_silver": ("pg", trend_pg(SQL_TREND)),
+                                      "pg_gold": ("pg", trend_pg(SQL_TREND_GOLD)),
                                       "mongo_buckets": ("mongo", trend_mongo)}, None),
     "budget_search": (sample_budgets, {"pg_gold": ("pg", budget_pg),
                                        "mongo": ("mongo", budget_mongo)}, None),
