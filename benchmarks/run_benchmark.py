@@ -169,7 +169,11 @@ def mrt_agree(a, b):
 # "Monthly median price for this town and flat type over the last 10 years."
 
 SQL_TREND = """
-    WITH anchor AS (SELECT max(sale_month) AS m FROM silver.resale_transaction)
+    -- The date filter is written on the bare column (sale_month >= a date), so the
+    -- (block_id, sale_month) index can range-scan it. The first version used
+    -- extract(year FROM t.sale_month) >= ..., which no index on sale_month can
+    -- serve (non-sargable), so every year of history was read and then discarded;
+    -- found by the scale experiment. Same answers, same filter as SQL_TREND_GOLD.
     SELECT extract(year FROM t.sale_month)::int AS year, extract(month FROM t.sale_month)::int AS month,
            count(*) AS txn_count, percentile_cont(0.5) WITHIN GROUP (ORDER BY t.resale_price) AS median_price
     FROM silver.resale_transaction t
@@ -177,9 +181,8 @@ SQL_TREND = """
     JOIN silver.street s USING (street_id)
     JOIN silver.town tw USING (town_id)
     JOIN silver.flat_type ft USING (flat_type_id)
-    CROSS JOIN anchor
     WHERE tw.town_name = %(town)s AND ft.name = %(flat_type)s
-      AND extract(year FROM t.sale_month) >= extract(year FROM anchor.m) - 9
+      AND t.sale_month >= make_date(%(from_year)s, 1, 1)
     GROUP BY 1, 2 ORDER BY 1, 2
 """
 
@@ -296,6 +299,58 @@ def environment(pg, mdb) -> dict:
     }
 
 
+def run_workloads(pg, handles, names, iterations, warmup, seed, check_only=False):
+    """Correctness check, then timing, for each named workload.
+    Returns (summary rows, raw timing rows, whether every workload agreed).
+    Also used by scale_experiment.py, which calls it once per data size."""
+    rng = random.Random(seed)
+    raw, summary, ok_all = [], [], True
+    for name in names:
+        sample, variants, agree = WORKLOADS[name]
+        inputs = sample(pg, rng, iterations + warmup)
+        agree = agree or (lambda a, b: a == b)
+
+        # ---- correctness first: every variant must give the same answer
+        checks = inputs[:20]
+        ref_name = next(iter(variants))
+        mismatches = 0
+        for x in checks:
+            ref = variants[ref_name][1](handles[variants[ref_name][0]], x)
+            for v, (db, fn) in list(variants.items())[1:]:
+                got = fn(handles[db], x)
+                if not agree(ref, got):
+                    mismatches += 1
+                    if mismatches <= 2:
+                        print(f"  MISMATCH {name}: {ref_name} vs {v} for input {x}\n"
+                              f"    {ref_name}: {str(ref)[:300]}\n    {v}: {str(got)[:300]}")
+        status = "AGREE" if mismatches == 0 else f"{mismatches} MISMATCHES"
+        print(f"{name:<14} correctness on {len(checks)} inputs: {status}")
+        ok_all &= mismatches == 0
+        if check_only or mismatches:
+            continue
+
+        # ---- timing
+        order = list(variants)
+        times = {v: [] for v in order}
+        for i, x in enumerate(inputs):
+            seq = order if i % 2 == 0 else order[::-1]       # alternate order
+            for v in seq:
+                db, fn = variants[v]
+                t0 = time.perf_counter()
+                fn(handles[db], x)
+                ms = (time.perf_counter() - t0) * 1000
+                if i >= warmup:
+                    times[v].append(ms)
+                    raw.append({"workload": name, "variant": v, "iteration": i - warmup, "ms": round(ms, 4)})
+        for v in order:
+            t = times[v]
+            summary.append({"workload": name, "variant": v, "n": len(t),
+                            "median_ms": pct(t, 0.5), "p95_ms": pct(t, 0.95),
+                            "mean_ms": statistics.fmean(t), "min_ms": min(t)})
+            print(f"  {v:<15} median {pct(t, 0.5):9.3f} ms   p95 {pct(t, 0.95):9.3f} ms   n={len(t)}")
+    return summary, raw, ok_all
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--iterations", type=int, default=100)
@@ -307,7 +362,6 @@ def main() -> None:
     load_dotenv(REPO_ROOT / ".env")
 
     names = args.only.split(",") if args.only else list(WORKLOADS)
-    rng = random.Random(args.seed)
     handles = {"mongo": mongo_db()}
     with connect() as pg:
         pg.row_factory = dict_row
@@ -315,51 +369,8 @@ def main() -> None:
         handles["pg"] = pg
         env = environment(pg, handles["mongo"])
         print("Environment:", ", ".join(f"{k}={v}" for k, v in env.items()))
-
-        raw, summary, ok_all = [], [], True
-        for name in names:
-            sample, variants, agree = WORKLOADS[name]
-            inputs = sample(pg, rng, args.iterations + args.warmup)
-            agree = agree or (lambda a, b: a == b)
-
-            # ---- correctness first: every variant must give the same answer
-            checks = inputs[:20]
-            ref_name = next(iter(variants))
-            mismatches = 0
-            for x in checks:
-                ref = variants[ref_name][1](handles[variants[ref_name][0]], x)
-                for v, (db, fn) in list(variants.items())[1:]:
-                    got = fn(handles[db], x)
-                    if not agree(ref, got):
-                        mismatches += 1
-                        if mismatches <= 2:
-                            print(f"  MISMATCH {name}: {ref_name} vs {v} for input {x}\n"
-                                  f"    {ref_name}: {str(ref)[:300]}\n    {v}: {str(got)[:300]}")
-            status = "AGREE" if mismatches == 0 else f"{mismatches} MISMATCHES"
-            print(f"{name:<14} correctness on {len(checks)} inputs: {status}")
-            ok_all &= mismatches == 0
-            if args.check_only or mismatches:
-                continue
-
-            # ---- timing
-            order = list(variants)
-            times = {v: [] for v in order}
-            for i, x in enumerate(inputs):
-                seq = order if i % 2 == 0 else order[::-1]       # alternate order
-                for v in seq:
-                    db, fn = variants[v]
-                    t0 = time.perf_counter()
-                    fn(handles[db], x)
-                    ms = (time.perf_counter() - t0) * 1000
-                    if i >= args.warmup:
-                        times[v].append(ms)
-                        raw.append({"workload": name, "variant": v, "iteration": i - args.warmup, "ms": round(ms, 4)})
-            for v in order:
-                t = times[v]
-                summary.append({"workload": name, "variant": v, "n": len(t),
-                                "median_ms": pct(t, 0.5), "p95_ms": pct(t, 0.95),
-                                "mean_ms": statistics.fmean(t), "min_ms": min(t)})
-                print(f"  {v:<15} median {pct(t, 0.5):9.3f} ms   p95 {pct(t, 0.95):9.3f} ms   n={len(t)}")
+        summary, raw, ok_all = run_workloads(pg, handles, names, args.iterations, args.warmup,
+                                             args.seed, args.check_only)
 
     if args.check_only:
         sys.exit(0 if ok_all else 1)

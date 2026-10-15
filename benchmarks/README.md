@@ -49,6 +49,12 @@ make it a fair three-way comparison.)
 
 ## Known differences (state these with the results)
 
+- **trend_10y query change (15 Oct):** `pg_silver`'s date filter was
+  `extract(year FROM sale_month) >= …`, which no index can serve (non-sargable),
+  so it read every year of history. It is now `sale_month >= make_date(…)`, the
+  same filter `pg_gold` uses; answers are identical. `pg_silver` trend numbers
+  from before this change are not comparable with later ones.
+
 - **Earth model:** both sides use a sphere for `mrt_800m` (`use_spheroid = false`
   in PostGIS), but the radii can differ slightly.
 - **Park distance is not benchmarked:** Postgres measures to a park's edge,
@@ -75,8 +81,12 @@ make it a fair three-way comparison.)
    with no indexes, with the indexes maintained during the load, and with
    drop → load → rebuild. Result: +9% and a 52.5 MB index when maintained, +2% and
    42.4 MB when rebuilt, so `silver.load_resale()` now drops and rebuilds them.
-3. Scale: run at 100k / 500k / full rows (`CALL silver.load_resale(NULL, 'YYYY-MM')`
-   loads a subset) to see how each variant grows with data size.
+3. **Scale** (`scale_experiment.py`): rebuilds silver, gold and MongoDB at 100k /
+   250k / 500k / full rows (most recent months first, the way the data really
+   grows) and re-runs `block_detail`, `trend_10y` and `budget_search` at each size,
+   plus `pg_silver` without the 017 indexes. Tests the expectation: sequential
+   scan grows linearly, indexed lookup ~log n, precomputed ~flat. Ends with the
+   full data loaded and synced (restores it if the run stops early).
 
 ## Moving the data to the Windows PC
 
