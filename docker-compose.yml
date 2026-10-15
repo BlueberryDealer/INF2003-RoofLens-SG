@@ -1,0 +1,54 @@
+# RoofLens SG — local database stack
+#
+#   cp .env.example .env      # once, then edit passwords if you like
+#   docker compose up -d      # start both databases
+#   docker compose ps         # both should show "healthy"
+#
+# Files in database/postgres/migrations run automatically, in filename order,
+# the FIRST time the Postgres volume is created. To re-run them from scratch:
+#   docker compose down -v && docker compose up -d     (-v deletes all data)
+
+services:
+  postgres:
+    # PostGIS image = official Postgres 16 + the PostGIS extension preinstalled.
+    # Pinned to an exact version so every teammate runs identical software.
+    image: postgis/postgis:16-3.4
+    container_name: rooflens-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./database/postgres/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mongodb:
+    image: mongo:7.0
+    container_name: rooflens-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: ${MONGO_DB}
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongo_data:/data/db
+      - ./database/mongodb/setup:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+# Named volumes live inside Docker, not in the repo, so database files
+# never get committed and behave the same on Mac, Windows and Linux.
+volumes:
+  pg_data:
+  mongo_data:

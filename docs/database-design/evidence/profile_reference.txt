@@ -1,0 +1,231 @@
+=== 1. What was loaded ===
+    dataset     |     source_file      | features |    geometry_types     
+----------------+----------------------+----------+-----------------------
+ hawker         | hawker.geojson       |      129 | Point
+ mrt_exit       | mrt_exit.geojson     |      613 | Point
+ park           | park.geojson         |      462 | MultiPolygon, Polygon
+ school         | school.csv           |      337 | (no geometry)
+ school_geocode | geocoded_schools.csv |      337 | (no geometry)
+(5 rows)
+
+=== 2. Property keys per dataset (and how many features have each) ===
+    dataset     |             key              | features_with_key 
+----------------+------------------------------+-------------------
+ hawker         | ADDRESSBLOCKHOUSENUMBER      |               129
+ hawker         | ADDRESSBUILDINGNAME          |               129
+ hawker         | ADDRESS_MYENV                |               129
+ hawker         | ADDRESSPOSTALCODE            |               129
+ hawker         | ADDRESSSTREETNAME            |               129
+ hawker         | AWARDED_DATE                 |               129
+ hawker         | DESCRIPTION                  |               129
+ hawker         | EST_ORIGINAL_COMPLETION_DATE |               129
+ hawker         | FMEL_UPD_D                   |               129
+ hawker         | HUP_COMPLETION_DATE          |               129
+ hawker         | IMPLEMENTATION_DATE          |               129
+ hawker         | INC_CRC                      |               129
+ hawker         | INFO_ON_CO_LOCATORS          |               129
+ hawker         | LANDXADDRESSPOINT            |               129
+ hawker         | LANDYADDRESSPOINT            |               129
+ hawker         | NAME                         |               129
+ hawker         | NUMBER_OF_COOKED_FOOD_STALLS |               129
+ hawker         | OBJECTID                     |               129
+ hawker         | PHOTOURL                     |               129
+ hawker         | STATUS                       |               129
+ mrt_exit       | EXIT_CODE                    |               613
+ mrt_exit       | FMEL_UPD_D                   |               613
+ mrt_exit       | INC_CRC                      |               613
+ mrt_exit       | OBJECTID                     |               613
+ mrt_exit       | STATION_NA                   |               613
+ park           | FMEL_UPD_D                   |               462
+ park           | INC_CRC                      |               462
+ park           | L_CODE                       |               462
+ park           | NAME                         |               462
+ park           | N_RESERVE                    |               462
+ park           | OBJECTID_1                   |               462
+ park           | SHAPE_1.AREA                 |               462
+ park           | SHAPE_1.LEN                  |               462
+ school         | address                      |               337
+ school         | autonomous_ind               |               337
+ school         | bus_desc                     |               337
+ school         | dgp_code                     |               337
+ school         | email_address                |               337
+ school         | fax_no                       |               337
+ school         | fax_no_2                     |               337
+ school         | fifth_vp_name                |               337
+ school         | first_vp_name                |               337
+ school         | fourth_vp_name               |               337
+ school         | gifted_ind                   |               337
+ school         | ip_ind                       |               337
+ school         | mainlevel_code               |               337
+ school         | mothertongue1_code           |               337
+ school         | mothertongue2_code           |               337
+ school         | mothertongue3_code           |               337
+ school         | mrt_desc                     |               337
+ school         | nature_code                  |               337
+ school         | postal_code                  |               337
+ school         | principal_name               |               337
+ school         | sap_ind                      |               337
+ school         | school_name                  |               337
+ school         | second_vp_name               |               337
+ school         | session_code                 |               337
+ school         | sixth_vp_name                |               337
+ school         | telephone_no                 |               337
+ school         | telephone_no_2               |               337
+ school         | third_vp_name                |               337
+ school         | type_code                    |               337
+ school         | url_address                  |               337
+ school         | zone_code                    |               337
+ school_geocode | latitude                     |               337
+ school_geocode | longitude                    |               337
+ school_geocode | matched_building             |               337
+ school_geocode | onemap_address               |               337
+ school_geocode | postal_code                  |               337
+ school_geocode | queried_at                   |               337
+ school_geocode | school_name                  |               337
+ school_geocode | status                       |               337
+(72 rows)
+
+=== 3. Are fields hidden inside an HTML "Description" table? ===
+ dataset | html_field | features 
+---------+------------+----------
+(0 rows)
+
+=== 4. Coordinates: dimensions and range (Singapore is ~103.6-104.1 E, ~1.15-1.48 N) ===
+ dataset  | dims |  min_x  |  max_x  | min_y | max_y 
+----------+------+---------+---------+-------+-------
+ hawker   |    2 | 103.697 | 103.988 | 1.273 | 1.448
+ mrt_exit |    2 | 103.637 | 103.989 | 1.265 | 1.449
+ park     |    2 | 103.693 | 104.054 | 1.211 | 1.464
+(3 rows)
+
+=== 5. Two sample records per dataset (properties, truncated) ===
+    dataset     | _row_num |                                                                                                                                                                                                                                                                                                        properties                                                                                                                                                                                                                                                                                                        
+----------------+----------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ hawker         |        1 | {"NAME": "Commonwealth Crescent Market", "STATUS": "Existing", "INC_CRC": "40D5D8D44A44BFA9", "OBJECTID": 119477, "PHOTOURL": "http://www.nea.gov.sg/images/default-source/Hawker-Centres-Division/resize_1265167388780.jpg", "FMEL_UPD_D": "20241211100036", "DESCRIPTION": "HUP Rebuilding", "AWARDED_DATE": null, "ADDRESS_MYENV": "31, Commonwealth Crescent, Singapore 149644", "ADDRESSPOSTALCODE": "149644", "ADDRESSSTREETNAME": "Commonwealth Crescent", "LANDXADDRESSPOINT": 24332.82477688, "LANDYADDRESSPOINT": 32135.91866726, "ADDRESSBUILDINGNAME": "COMMONWEALTH CRESCENT MARKET", "HUP_COMPLETION_DATE"
+ hawker         |        2 | {"NAME": "Tiong Bahru Market", "STATUS": "Existing", "INC_CRC": "2AC5BFAA02772895", "OBJECTID": 119478, "PHOTOURL": "http://www.nea.gov.sg/images/default-source/Hawker-Centres-Division/resize_1262156378375.jpg", "FMEL_UPD_D": "20241211100036", "DESCRIPTION": "HUP Rebuilding", "AWARDED_DATE": null, "ADDRESS_MYENV": "30, Seng Poh Road, Singapore 168898", "ADDRESSPOSTALCODE": "168898", "ADDRESSSTREETNAME": "Seng Poh Road", "LANDXADDRESSPOINT": 27873.45773709, "LANDYADDRESSPOINT": 29690.58348755, "ADDRESSBUILDINGNAME": "TIONG BAHRU MARKET", "HUP_COMPLETION_DATE": "10/02/2006", "IMPLEMENTATION_DATE
+ mrt_exit       |        1 | {"INC_CRC": "122980157DCB57C6", "OBJECTID": 21404, "EXIT_CODE": "Exit 1", "FMEL_UPD_D": "20251202172807", "STATION_NA": "SPRINGLEAF MRT STATION"}
+ mrt_exit       |        2 | {"INC_CRC": "1D02FE80AE160F4F", "OBJECTID": 21405, "EXIT_CODE": "Exit 2", "FMEL_UPD_D": "20251202172807", "STATION_NA": "LENTOR MRT STATION"}
+ park           |        1 | {"NAME": "TAI KENG GARDENS PG", "L_CODE": "NP510", "INC_CRC": "C1D284CF5A667ADD", "N_RESERVE": 0, "FMEL_UPD_D": "20260115000106", "OBJECTID_1": 170540, "SHAPE_1.LEN": 446.950765084525, "SHAPE_1.AREA": 9073.090679915}
+ park           |        2 | {"NAME": "TRAS LINK PK", "L_CODE": "PKCR026", "INC_CRC": "004AB30687DE6599", "N_RESERVE": 0, "FMEL_UPD_D": "20260115000106", "OBJECTID_1": 170541, "SHAPE_1.LEN": 296.246340385346, "SHAPE_1.AREA": 2779.54895223}
+ school         |        1 | {"fax_no": "63627512", "ip_ind": "No", "address": "11 WOODLANDS CIRCLE   ", "sap_ind": "No", "bus_desc": "965, 964, 913", "dgp_code": "WOODLANDS", "fax_no_2": "na", "mrt_desc": "Admiralty Station", "type_code": "GOVERNMENT SCHOOL", "zone_code": "NORTH", "gifted_ind": "No", "nature_code": "CO-ED SCHOOL", "postal_code": "738907", "school_name": "ADMIRALTY PRIMARY SCHOOL", "url_address": "https://admiraltypri.moe.edu.sg/", "session_code": "FULL DAY", "telephone_no": "63620598", "email_address": "admiralty_ps@moe.edu.sg", "fifth_vp_name": "na", "first_vp_name": "MADAM CHAN YEE CHIN WILNA", "sixth_
+ school         |        2 | {"fax_no": "63652774", "ip_ind": "No", "address": "31 WOODLANDS CRESCENT   ", "sap_ind": "No", "bus_desc": "904", "dgp_code": "WOODLANDS", "fax_no_2": "na", "mrt_desc": "ADMIRALTY MRT", "type_code": "GOVERNMENT SCHOOL", "zone_code": "NORTH", "gifted_ind": "No", "nature_code": "CO-ED SCHOOL", "postal_code": "737916", "school_name": "ADMIRALTY SECONDARY SCHOOL", "url_address": "http://www.admiraltysec.moe.edu.sg", "session_code": "SINGLE SESSION", "telephone_no": "63651733", "email_address": "admiralty_ss@moe.edu.sg", "fifth_vp_name": "na", "first_vp_name": "MR CHAN YEW REN EUGENE", "sixth_vp_na
+ school_geocode |        1 | {"status": "ok", "latitude": "1.442634790331114", "longitude": "103.800040119743", "queried_at": "2026-10-15T05:15:12+00:00", "postal_code": "738907", "school_name": "ADMIRALTY PRIMARY SCHOOL", "onemap_address": "11 WOODLANDS CIRCLE ADMIRALTY PRIMARY SCHOOL SINGAPORE 738907", "matched_building": "ADMIRALTY PRIMARY SCHOOL"}
+ school_geocode |        2 | {"status": "ok", "latitude": "1.445890689109919", "longitude": "103.8023981965959", "queried_at": "2026-10-15T05:15:13+00:00", "postal_code": "737916", "school_name": "ADMIRALTY SECONDARY SCHOOL", "onemap_address": "31 WOODLANDS CRESCENT ADMIRALTY SECONDARY SCHOOL SINGAPORE 737916", "matched_building": "ADMIRALTY SECONDARY SCHOOL"}
+(10 rows)
+
+=== 6. Hawker centres: STATUS x DESCRIPTION (which ones are open?) ===
+         status         |      description       | count 
+------------------------+------------------------+-------
+ Existing               | HUP Standard Upgrading |    62
+ Existing               | HUP Reconfiguration    |    20
+ Existing               | HUP Rebuilding         |    13
+ Existing               | Opted out of HUP       |     4
+ Existing               | Not eligible for HUP   |     2
+ Existing               | New Replacement Centre |     1
+ Existing               | Upgraded prior to HUP  |     1
+ Existing (new)         | New Centre             |    16
+ Existing (replacement) | New Replacement Centre |     3
+ Interim Centre         | Interim Centre         |     1
+ Under Construction     | New Replacement Centre |     4
+ Under Construction     | New Centre             |     2
+(12 rows)
+
+=== 7. MRT exits: stations, and names that are not "... MRT STATION" ===
+ exits | stations 
+-------+----------
+   613 |      190
+(1 row)
+
+       station_name        | exits 
+---------------------------+-------
+ BAKAU LRT STATION         |     2
+ BANGKIT LRT STATION       |     1
+ BUKIT PANJANG LRT STATION |     4
+ CC30                      |     3
+ CC31                      |     4
+ CC32                      |     2
+ CC9                       |     2
+ CHENG LIM LRT STATION     |     2
+ CHOA CHU KANG LRT STATION |     2
+ COMPASSVALE LRT STATION   |     2
+ CORAL EDGE LRT STATION    |     2
+ COVE LRT STATION          |     2
+ DAMAI LRT STATION         |     2
+ DT18                      |     2
+ DT4                       |     2
+ FAJAR LRT STATION         |     1
+ FARMWAY LRT STATION       |     2
+ FERNVALE LRT STATION      |     1
+ JELAPANG LRT STATION      |     1
+ KADALOOR LRT STATION      |     2
+ KANGKAR LRT STATION       |     2
+ KEAT HONG LRT STATION     |     1
+ KUPANG LRT STATION        |     2
+ LAYAR LRT STATION         |     2
+ MERIDIAN LRT STATION      |     2
+ NE18                      |     2
+ NIBONG LRT STATION        |     2
+ OASIS LRT STATION         |     2
+ PENDING LRT STATION       |     1
+ PETIR LRT STATION         |     1
+ PHOENIX LRT STATION       |     1
+ PUNGGOL LRT STATION       |     2
+ PUNGGOL POINT LRT STATION |     2
+ RANGGUNG LRT STATION      |     2
+ RENJONG LRT STATION       |     2
+ RIVIERA LRT STATION       |     2
+ RUMBIA LRT STATION        |     2
+ SAM KEE LRT STATION       |     2
+ SAMUDERA LRT STATION      |     2
+ SEGAR LRT STATION         |     1
+(40 rows)
+
+=== 8. Parks: nature reserves, size distribution, name suffixes ===
+ n_reserve |  size_band  | count 
+-----------+-------------+-------
+ 0         | a) < 0.5 ha |   262
+ 0         | b) 0.5-1 ha |    61
+ 0         | c) 1-5 ha   |    59
+ 0         | d) 5-20 ha  |    38
+ 0         | e) > 20 ha  |    35
+ 1         | d) 5-20 ha  |     4
+ 1         | e) > 20 ha  |     3
+(7 rows)
+
+ name_suffix | count | avg_ha 
+-------------+-------+--------
+ PG          |   134 |   0.36
+ PK          |    96 |   4.56
+ PARK        |    92 |  10.72
+ PLAYGROUND  |    24 |   0.36
+ OS          |    17 |   0.20
+ GARDEN      |     9 |   6.93
+ (FCP)       |     4 |   0.85
+ RESERVE     |     4 | 835.88
+ GREEN       |     4 |   0.45
+ EXTENSION   |     3 |   7.81
+ FC          |     3 |   0.10
+ CORNER      |     3 |   0.18
+ GARDENS     |     2 |  13.06
+ SOUTH       |     2 |   1.35
+ A           |     2 |   7.48
+(15 rows)
+
+=== 9. Schools: levels, and postal codes usable for geocoding ===
+            level             | count 
+------------------------------+-------
+ PRIMARY                      |   179
+ SECONDARY (S1-S5)            |   117
+ SECONDARY (S1-S4)            |    16
+ MIXED LEVEL (S1-JC2)         |    10
+ JUNIOR COLLEGE               |    10
+ MIXED LEVEL (P1-S4)          |     3
+ MIXED LEVEL (S1-S5, JC1-JC2) |     1
+ CENTRALISED INSTITUTE        |     1
+(8 rows)
+
+ valid_postal | lost_leading_zero | other_invalid 
+--------------+-------------------+---------------
+          333 |                 4 |             0
+(1 row)
+

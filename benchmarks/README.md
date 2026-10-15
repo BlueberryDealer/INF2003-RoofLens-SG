@@ -1,0 +1,114 @@
+# SQL vs NoSQL benchmark
+
+`run_benchmark.py` asks PostgreSQL and MongoDB the same questions, checks they
+give the same answers, then times them.
+
+```bash
+python benchmarks/run_benchmark.py --check-only     # 1. do both sides agree?
+python benchmarks/run_benchmark.py                  # 2. timed run (100 iterations per variant)
+```
+
+Results go to `benchmarks/results/<timestamp>_<host>_raw.csv` (every timing) and
+`_summary.md` (median, p95, mean, min, plus the environment). Commit the files
+from the official run: they are evidence for the report.
+
+## Workloads
+
+| Workload | Question | Variants |
+|---|---|---|
+| `block_detail` | Everything about one building: address, lease, recent prices per flat type, nearest amenities | `pg_silver`: computed live from normalised silver tables · `pg_gold`: precomputed materialized views · `mongo`: one `findOne` |
+| `mrt_800m` | MRT exits within 800 m of a building, nearest first | `pg_postgis`: `ST_DWithin` + GiST · `mongo_geonear`: `$geoNear` + 2dsphere |
+| `trend_10y` | Monthly median price for a town and flat type, last 10 years | `pg_silver`: aggregate over the sales table · `pg_gold`: precomputed monthly view (migration 016) · `mongo_buckets`: read 10 yearly bucket documents |
+| `budget_search` | Buildings in a town whose recent 4-room median is within budget | `pg_gold`: join + filter · `mongo`: `$elemMatch` on `price_summary` |
+
+`block_detail` and `trend_10y` have three variants on purpose. `pg_silver` vs `pg_gold` measures
+what **precomputing** buys; `pg_gold` vs `mongo` measures what the **document
+model** buys on top. With only two variants those two effects are blurred together.
+(The first version of `trend_10y` had only `pg_silver` and `mongo_buckets`, which
+compared live computation against precomputed documents; `pg_gold` was added to
+make it a fair three-way comparison.)
+
+## Fairness rules
+
+1. **Same answers.** Before timing, each workload runs 20 inputs through every
+   variant and compares the results. Any mismatch stops that workload from being
+   timed. (`mrt_800m` allows only exits within 1% of the 800 m edge to differ,
+   because the two systems model the earth slightly differently.)
+2. **Same inputs.** Inputs are sampled once with a fixed seed (`--seed 42`) and
+   reused for every variant.
+3. **Warm-up.** 10 untimed runs per variant first.
+4. **Alternating order.** Each iteration alternates which variant runs first, so
+   slow drift (caches warming, CPU clock changes) can't systematically favour one.
+5. **End-to-end timing** from Python: send the query and read every result.
+   One reused connection per database; connection set-up is not timed.
+6. **Median and p95**, not just the mean: the mean hides a slow tail.
+7. **Same machine, both native.** Both databases in Docker on one x64 machine,
+   nothing else running. (On Apple Silicon the PostGIS image runs under
+   emulation, which would unfairly slow Postgres; official numbers come from
+   the Windows PC.)
+
+## Known differences (state these with the results)
+
+- **trend_10y query change (15 Oct):** `pg_silver`'s date filter was
+  `extract(year FROM sale_month) >= …`, which no index can serve (non-sargable),
+  so it read every year of history. It is now `sale_month >= make_date(…)`, the
+  same filter `pg_gold` uses; answers are identical. `pg_silver` trend numbers
+  from before this change are not comparable with later ones.
+
+- **Earth model:** both sides use a sphere for `mrt_800m` (`use_spheroid = false`
+  in PostGIS), but the radii can differ slightly.
+- **Park distance is not benchmarked:** Postgres measures to a park's edge,
+  MongoDB's `$geoNear` to a point inside it. Different questions.
+- **Indexes:** since migration 017, `silver.resale_transaction` has two
+  secondary indexes, `(sale_month)` and `(block_id, sale_month) INCLUDE
+  (flat_type_id, resale_price)`, chosen from the two experiments below. Results
+  from before 017 ran with no secondary indexes (`pg_silver` scanned the table);
+  say which state a result comes from. After a reload, run
+  `VACUUM ANALYZE silver.resale_transaction;` before benchmarking, so the
+  index-only scans don't have to visit the table.
+
+## Planned experiments (each: change one thing, re-run, compare)
+
+1. **Index experiment** (`index_experiment.py`): adds indexes to
+   `silver.resale_transaction` one step at a time (`sale_month`; then
+   `(block_id, sale_month)`; then a covering version) and records timings, index
+   size and the query plan per step. It drops the permanent 017 indexes first
+   (true baseline) and always restores them at the end.
+   Result: `(sale_month)` alone cut the building query 65.5 → 8.9 ms (finding the
+   latest month was most of the cost); the covering index gave index-only scans
+   (block 0.26 ms, trend 7.9 ms).
+2. **Write cost** (`write_cost.py`): times a full reload (`CALL silver.load_resale()`)
+   with no indexes, with the indexes maintained during the load, and with
+   drop → load → rebuild. Result: +9% and a 52.5 MB index when maintained, +2% and
+   42.4 MB when rebuilt, so `silver.load_resale()` now drops and rebuilds them.
+3. **Scale** (`scale_experiment.py`): rebuilds silver, gold and MongoDB at 100k /
+   250k / 500k / full rows (most recent months first, the way the data really
+   grows) and re-runs `block_detail`, `trend_10y` and `budget_search` at each size,
+   plus `pg_silver` without the 017 indexes. Tests the expectation: sequential
+   scan grows linearly, indexed lookup ~log n, precomputed ~flat. Ends with the
+   full data loaded and synced (restores it if the run stops early).
+
+## Moving the data to the Windows PC
+
+Don't re-run the whole pipeline there; copy the two databases.
+
+The dump files are created **inside** the containers and copied out with
+`docker cp`. (Redirecting with `>` in PowerShell rewrites the output as text and
+corrupts a binary dump.)
+
+On the Mac:
+```bash
+docker exec rooflens-postgres pg_dump -U rooflens -Fc -f /tmp/rooflens.pgdump rooflens
+docker cp rooflens-postgres:/tmp/rooflens.pgdump .
+docker exec rooflens-mongodb mongodump -u rooflens -p change_me --authenticationDatabase admin --db rooflens --archive=/tmp/rooflens.mongo.archive
+docker cp rooflens-mongodb:/tmp/rooflens.mongo.archive .
+```
+
+On the Windows PC (repo cloned, `.env` created, `docker compose up -d`):
+```bash
+docker cp rooflens.pgdump rooflens-postgres:/tmp/
+docker exec rooflens-postgres pg_restore -U rooflens -d rooflens --clean --if-exists /tmp/rooflens.pgdump
+docker cp rooflens.mongo.archive rooflens-mongodb:/tmp/
+docker exec rooflens-mongodb mongorestore -u rooflens -p change_me --authenticationDatabase admin --drop --archive=/tmp/rooflens.mongo.archive
+```
+Then `python benchmarks/run_benchmark.py --check-only` before the timed run.

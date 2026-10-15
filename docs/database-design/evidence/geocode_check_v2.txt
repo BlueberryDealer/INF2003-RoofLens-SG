@@ -1,0 +1,49 @@
+=== 1. Status counts ===
+ geocode_status | count 
+----------------+-------
+ ok             |  9861
+ not_found      |   150
+ road_mismatch  |    10
+(3 rows)
+
+=== 2. Hypothesis: not_found addresses are old, demolished blocks ===
+     last_sale_period     | not_found_addresses | sales_affected 
+--------------------------+---------------------+----------------
+ a) last sale before 2000 |                  36 |           2147
+ b) last sale 2000-2014   |                 114 |          10567
+(2 rows)
+
+--- not_found addresses that still sold recently (2024+): inspect these
+ street_name | block_no | last_sale 
+-------------+----------+-----------
+(0 rows)
+
+=== 3. road_mismatch: HDB street name vs what OneMap matched ===
+       hdb_street       | block_no |      onemap_road       
+------------------------+----------+------------------------
+ ANG MO KIO AVE 1       | 309      | ANG MO KIO AVENUE 2
+ CLEMENTI AVE 5         | 321      | CLEMENTI AVENUE 3
+ HOLLAND DR             | 15       | HOLLAND GROVE DRIVE
+ HOLLAND DR             | 16       | MOONBEAM DRIVE
+ HOLLAND DR             | 17       | HOLLAND GROVE DRIVE
+ ROCHOR RD              | 1        | ROCHOR CANAL ROAD
+ ROCHOR RD              | 2        | SERANGOON ROAD
+ SELETAR WEST FARMWAY 6 | 1        | SELETAR WEST FARMWAY 9
+ SELETAR WEST FARMWAY 6 | 2        | SELETAR WEST FARMWAY 2
+ SEMBAWANG RD           | 5        | SEMBONG ROAD
+(10 rows)
+
+=== 4. Spatial sanity: blocks far from their NEAREST neighbour on the same street ===
+    street_name    | block_no | metres_to_nearest_same_street_block 
+-------------------+----------+-------------------------------------
+ UPP SERANGOON RD  | 464      |                                4024
+ JURONG EAST AVE 1 | 240A     |                                1271
+ BEACH RD          | 15       |                                1251
+(3 rows)
+
+=== 5. What matters for the app: recent sales with a location ===
+ recent_sales | with_location | coverage_pct 
+--------------+---------------+--------------
+        49513 |         49513 |       100.00
+(1 row)
+
