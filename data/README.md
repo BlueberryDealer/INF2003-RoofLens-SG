@@ -1,9 +1,5 @@
 # Data
 
-Raw and processed data are git-ignored (they're large and re-downloadable).
-Everyone downloads the same files into the same place, so the loaders work
-unchanged on every machine.
-
 | Folder | Contents | In git? |
 |---|---|---|
 | `raw/` | Files exactly as downloaded. Never edit these by hand. | No |
