@@ -109,13 +109,39 @@ Postgres' own execution time is about the same on both (~0.1 ms), so the differe
 lies outside the database: most likely the path from Windows into Docker's WSL 2
 VM. Relative conclusions (which variant wins, how each grows) agree on both machines.
 
+## A6. Plan caching (`20261016-003200_DESKTOP-KKFDTCG_plan_cache.md`, n = 200)
+
+The indexed `pg_silver` building query, full data, four ways (each on a fresh connection):
+
+| Mode | Median | p95 |
+|---|---|---|
+| Never prepared: parsed and planned on every call | 1.132 | 1.968 |
+| Driver default (psycopg prepares after 5 calls) | 0.386 | 0.544 |
+| Prepared, forced custom plan | 0.476 | 0.607 |
+| Prepared, forced generic plan | 0.606 | 0.809 |
+
+- **Prepared statements cut this query ~3×** (1.13 → 0.39 ms). For a 6-table
+  join that reads 20 pages, parsing and planning cost more than executing
+  (execution ~0.1 ms). Every benchmark ran with the driver default, i.e. prepared.
+- **The custom and generic plans are the same** (same scans, same estimated cost
+  39.3), so a different cached plan is *not* what made this query slower in the
+  scale experiment. Hypothesis rejected.
+- The spread between the three prepared modes (0.39–0.61 ms) is within what this
+  script can resolve: unlike `run_benchmark.py`, it runs the modes one after
+  another instead of alternating them, so drift between modes is not cancelled.
+  Only the ~3× difference is a firm result.
+
 ## Open questions
 
-1. **Indexed `pg_silver` block_detail: 0.35 ms at 100k, ~0.6 ms from 250k** (both
-   machines), while pages (20), execution (~0.1 ms) and planning (~0.25 ms) stay
-   constant. Hypothesis: prepared statements. psycopg prepares a query after 5
-   runs, and Postgres may then switch to a cached generic plan, which EXPLAIN with
-   a literal value never shows. Tested by `plan_cache_check.py`.
+1. **Indexed `pg_silver` block_detail ~0.6 ms in the scale experiment from 250k
+   rows up.** Plan caching is ruled out (A6). The same query at the same full
+   size measures 0.386–0.393 ms in quiet runs (A1, A6), close to the 0.348 ms at
+   100k, so this is most likely not a size effect but a measurement artefact: the
+   scale experiment times straight after reloading, refreshing and syncing, and
+   that background work (autovacuum on the refreshed views, MongoDB writing out
+   the sync) is larger at larger sizes. Not proven; a settle period before timing
+   would test it. It does not affect the scale conclusions, which rest on pages
+   and on differences of 10× or more.
 2. **PostGIS `mrt_800m` p95 tail** (1.96 vs median 0.46 ms), on both machines.
    Likely depends on the input (dense areas with many exits); not yet investigated.
 
