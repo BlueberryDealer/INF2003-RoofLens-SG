@@ -1,0 +1,51 @@
+=== 1. Loaded vs counted for ranking ===
+ amenity_type | loaded | counted_for_ranking 
+--------------+--------+---------------------
+ hawker       |    129 |                 123
+ mrt_exit     |    613 |                 541
+ park         |    462 |                 139
+ school       |    337 |                 182
+(4 rows)
+
+=== 2. Schools: did every MOE school get a location? ===
+ moe_schools | schools_with_location 
+-------------+-----------------------
+         337 |                   337
+(1 row)
+
+=== 3. Cross-check: park area we computed vs area declared in the file ===
+ parks | median_ratio | differ_over_5pct 
+-------+--------------+------------------
+   462 |       1.0000 |                0
+(1 row)
+
+=== 4. Cross-check: hawker point vs its SVY21 address point (EPSG:3414) ===
+ centres | median_gap_m | max_gap_m | over_100m 
+---------+--------------+-----------+-----------
+     129 |          0.0 |   20293.2 |         1
+(1 row)
+
+=== 5. Distance distributions (metres): do they look like Singapore? ===
+ amenity_type | buildings |        p10        | median |        p90         | max  
+--------------+-----------+-------------------+--------+--------------------+------
+ hawker       |      9860 | 206.9000000000001 |    661 | 1543.1000000000004 | 7358
+ mrt          |      9860 |               235 |    613 |               1258 | 5431
+ park         |      9860 |               195 |    648 | 1285.1000000000004 | 2397
+ school       |      9860 |               160 |    364 |                708 | 5145
+(4 rows)
+
+=== 6. Farthest buildings from an MRT exit (sanity: should be known MRT-poor areas) ===
+  town_name   |        address         | distance_m 
+--------------+------------------------+------------
+ LIM CHU KANG | 4 LIM CHU KANG RD      |       5431
+ PASIR RIS    | 4 CHANGI VILLAGE RD    |       3525
+ PASIR RIS    | 5 CHANGI VILLAGE RD    |       3498
+ PASIR RIS    | 1 CHANGI VILLAGE RD    |       3464
+ SENGKANG     | 458A SENGKANG WEST RD  |       2801
+ SENGKANG     | 458B SENGKANG WEST RD  |       2736
+ SENGKANG     | 456B SENGKANG WEST RD  |       2732
+ SENGKANG     | 457A SENGKANG WEST RD  |       2718
+ SENGKANG     | 456A SENGKANG WEST RD  |       2717
+ SENGKANG     | 455B SENGKANG WEST AVE |       2693
+(10 rows)
+
