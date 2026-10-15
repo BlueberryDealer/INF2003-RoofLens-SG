@@ -1,11 +1,133 @@
-# Benchmark findings (Mac, indicative)
+# Benchmark findings
 
-All numbers below come from the Mac (Apple Silicon, PostGIS image running under
-x86 emulation, Docker Desktop). They are **indicative**: the official runs are on
-the Windows x64 PC (see README). Each claim cites the results file it came from
-in `benchmarks/results/`. Medians in ms unless stated.
+Part A holds the **official results** (Windows x64 PC, 15 Oct). Part B holds the
+earlier **development runs on the Mac**, which found the method problems (an
+unfair comparison, a non-sargable query, emulation artefacts) before the official
+runs. Each claim cites its results file in `benchmarks/results/`. Medians in ms
+unless stated.
 
-## 1. Precomputation, not the document model, explains the speed
+# Part A: official results (Windows)
+
+**Environment:** Intel 13th/14th-gen CPU (Family 6 Model 183), 20 logical CPUs,
+Windows 11 x64; Docker Desktop on WSL 2 with 20 CPUs and 7.7 GB RAM; PostgreSQL
+16.4 + PostGIS 3.4, MongoDB 7.0.45 (the Mac had 7.0.43: the `mongo:7.0` tag
+follows patch releases); Python 3.13; 988,657 sales. Data copied from the Mac with
+`pg_dump`/`mongodump` (identical rows), then `VACUUM ANALYZE`. Postgres defaults:
+`shared_buffers` 128 MB, `work_mem` 4 MB, 2 parallel workers per query. Both
+databases in Docker on the same machine, OneDrive paused, nothing else running.
+
+## A1. Headline comparison (`20261015-185807_DESKTOP-KKFDTCG_summary.md`, n = 100)
+
+| Workload | pg_silver (live, indexed) | pg_gold (precomputed) | MongoDB |
+|---|---|---|---|
+| block_detail | 0.393 (p95 0.624) | 0.373 (0.580) | 0.512 (0.816) |
+| trend_10y | 3.136 (6.949) | 0.522 (0.634) | 0.664 (0.930) |
+| budget_search | – | 0.783 (1.375) | 0.967 (1.742) |
+| mrt_800m | 0.461 (1.960), PostGIS | – | 0.603 (0.866), `$geoNear` |
+
+All variants returned identical answers on 20 checked inputs per workload.
+
+- **Lookups:** with the 017 indexes, the live query over the normalised snowflake
+  is within 5% of the precomputed view (0.393 vs 0.373 ms).
+- **Aggregation:** precomputation still wins 6× (3.136 vs 0.522 ms), in either database.
+- **Precomputed Postgres vs MongoDB:** Postgres is 20–30% faster on every
+  precomputed workload. The document model gives no speed advantage here; it
+  earns its place through flexibility (polymorphic amenities, embedded reviews,
+  TTL search events), not latency.
+- **Spatial:** PostGIS has the lower median, MongoDB the tighter tail (p95 0.87 vs
+  1.96 ms; mean 0.64 vs 0.78). The tail appeared on the Mac too, so it is not an
+  emulation artefact (open question 2).
+- **Where sub-millisecond time goes:** for the indexed building query, Postgres
+  reports 0.09–0.10 ms execution + ~0.25 ms planning, of a 0.39 ms total. At this
+  level the per-query overhead (planning, driver, Docker's port forwarding)
+  matters more than the data structure.
+
+## A2. Index experiment (`20261015-185822_DESKTOP-KKFDTCG_index_experiment.md`, n = 50)
+
+| Step | Index size | block_detail | trend_10y | How the table was read |
+|---|---|---|---|---|
+| 0 none | – | 39.5 | 17.8 | parallel Seq Scan |
+| 1 `(sale_month)` | 6.7 MB | 9.9 | **22.1** | latest month = 1 index lookup; trend: Bitmap scan on sale_month |
+| 2 `+ (block_id, sale_month)` | 26.4 MB | 0.258 | 6.5 | building's rows directly |
+| 3 covering | 42.4 MB | 0.287 | 3.5 | Index Only Scan, 0 heap fetches |
+
+- Step 1 made the trend query **slower** (17.8 → 22.1 ms): the planner used the
+  `sale_month` index for a 10-year range (about a quarter of all rows), giving up
+  the parallel scan. An index on a non-selective condition can cost more than it saves.
+- Steps 2/3 give a ~150× faster building lookup; the covering index halves the
+  trend query again (6.5 → 3.5 ms) by never visiting the table.
+
+## A3. Write cost (`20261015-190206_DESKTOP-KKFDTCG_write_cost.md`, 3 full reloads each)
+
+| Strategy | Total | vs none | Index size after |
+|---|---|---|---|
+| No indexes | 20.9 s | – | – |
+| Maintained during load | 24.2 s | +15% | 52.5 MB |
+| Drop → load → rebuild (migration 017) | 21.6 s | +3% | 42.4 MB |
+
+Same pattern as the Mac, with a larger penalty for row-by-row maintenance. The
+index sizes are identical on both machines (page splits are deterministic).
+
+## A4. Scale (`20261015-190631_DESKTOP-KKFDTCG_scale.md`, n = 50 per size)
+
+| Rows | 101k | 251k | 500k | 989k |
+|---|---|---|---|---|
+| No index, serial: block_detail | 6.8 | 15.2 | 29.7 | 58.3 |
+| … pages touched | 2,021 | 4,975 | 9,961 | 19,773 |
+| No index, parallel: block_detail | 6.2 | 13.4 | 28.0 | 46.1 |
+| … workers launched | 0 | 1 | 2 | 2 |
+| No index, serial: trend_10y | 7.1 | 15.5 | 24.3 | 39.6 |
+| No index, parallel: trend_10y | 6.7 | 10.9 | 19.1 | 24.9 |
+| Indexed pg_silver: block_detail (pages) | 0.348 (19) | 0.615 (20) | 0.589 (20) | 0.576 (20) |
+| Indexed pg_silver: trend_10y (pages) | 1.64 (2,149) | 3.14 (2,183) | 3.05 (2,187) | 3.38 (2,180) |
+| pg_gold block_detail | 0.345 | 0.345 | 0.342 | 0.361 |
+| MongoDB block_detail | 0.445 | 0.478 | 0.460 | 0.495 |
+| Load / refresh / sync (s) | 2.3 / 15.4 / 2.0 | 5.7 / 15.1 / 1.9 | 11.1 / 15.3 / 3.0 | 22.9 / 14.9 / 3.0 |
+
+- **Sequential scan: linear.** Pages grow exactly with rows; serial time stays at
+  ~3 ms per 1,000 pages (3.4, 3.1, 3.0, 2.9).
+- **Index lookup: flat.** 19–20 pages at every size (B-tree depth grows ~log n).
+- **Precomputed: flat.** pg_gold 0.34–0.36 ms and MongoDB 0.45–0.50 ms from 100k to 1M rows.
+- **Parallel query helps on native x64**, 1.1–1.6× in the timings (EXPLAIN:
+  1.7× for block_detail at full size) with 2 workers. This confirms the
+  prediction from the Mac, where parallel plans were up to 2.5× *slower*: that
+  was an emulation artefact (B7).
+- **Pipeline:** load ~23 s per million rows (linear); `gold.refresh()` ~15 s at
+  every size (dominated by the recent 24 months, which every size contains).
+
+## A5. Mac vs Windows: what changed and why
+
+| | Mac (emulated) | Windows (native) |
+|---|---|---|
+| Serial scan, block_detail, full size | 84 ms | 58 ms |
+| Parallel scan, block_detail, full size | 116 ms | 46 ms |
+| Parallel vs serial | 0.4–0.7× (slower) | 1.1–1.6× (faster) |
+| pg_gold block_detail | 0.21–0.29 ms | 0.35–0.37 ms |
+
+The native machine computes faster, yet its sub-millisecond reads are slower.
+Postgres' own execution time is about the same on both (~0.1 ms), so the difference
+lies outside the database: most likely the path from Windows into Docker's WSL 2
+VM. Relative conclusions (which variant wins, how each grows) agree on both machines.
+
+## Open questions
+
+1. **Indexed `pg_silver` block_detail: 0.35 ms at 100k, ~0.6 ms from 250k** (both
+   machines), while pages (20), execution (~0.1 ms) and planning (~0.25 ms) stay
+   constant. Hypothesis: prepared statements. psycopg prepares a query after 5
+   runs, and Postgres may then switch to a cached generic plan, which EXPLAIN with
+   a literal value never shows. Tested by `plan_cache_check.py`.
+2. **PostGIS `mrt_800m` p95 tail** (1.96 vs median 0.46 ms), on both machines.
+   Likely depends on the input (dense areas with many exits); not yet investigated.
+
+# Part B: development runs (Mac, indicative)
+
+Apple Silicon, PostGIS image under x86 emulation in Docker Desktop. These runs
+found the method problems below; their absolute numbers are not used in the
+report. **Caution:** the Mac index experiment (B2) and the first scale run used the
+non-sargable trend query (B6), so their trend_10y numbers are not comparable with
+Part A.
+
+## B1. Precomputation, not the document model, explains the speed
 
 First comparison (before indexes), `block_detail` and `trend_10y` with three variants each:
 
@@ -18,7 +140,7 @@ Live vs precomputed differs ~100×; precomputed Postgres vs MongoDB differs ~30%
 With only two variants (live SQL vs MongoDB) this would have looked like
 "MongoDB is 100× faster", which is a different, wrong conclusion.
 
-## 2. Index experiment (`*_index_experiment.md`)
+## B2. Index experiment (`*_index_experiment.md`)
 
 | Step | Index size | block_detail | trend_10y | Plan |
 |---|---|---|---|---|
@@ -32,7 +154,7 @@ With only two variants (live SQL vs MongoDB) this would have looked like
 - Step 3: the covering index answers from the index alone. Needs VACUUM
   (visibility map), otherwise the table is still visited.
 
-## 3. Write cost (`*_write_cost.md`)
+## B3. Write cost (`*_write_cost.md`)
 
 Full reload of 988,657 rows, 3 rounds:
 
@@ -46,7 +168,7 @@ Row-by-row maintenance splits B-tree pages (rows arrive out of key order), givin
 24% larger index; one sorted build packs pages full. Migration 017 adopts
 drop → load → rebuild inside `silver.load_resale()`.
 
-## 4. With indexes, same machine (`*_summary.md`, after `--keep 3`)
+## B4. With indexes, same machine (`*_summary.md`, after `--keep 3`)
 
 | Workload | pg_silver | pg_gold | MongoDB |
 |---|---|---|---|
@@ -59,7 +181,7 @@ drop → load → rebuild inside `silver.load_resale()`.
   SQL and MongoDB.
 - Aggregation: precomputation still wins ~10×, in either database.
 
-## 5. Scale experiment (`*_scale.md`, second run, after the query fix below)
+## B5. Scale experiment (`*_scale.md`, second run, after the query fix below)
 
 Pages = 8 KB pages touched (from EXPLAIN ANALYZE BUFFERS).
 
@@ -86,7 +208,7 @@ Pages = 8 KB pages touched (from EXPLAIN ANALYZE BUFFERS).
   ~19–21 s at every size, because the gold views are dominated by the recent
   24 months, which are the same at every size.
 
-## 6. A non-sargable predicate, found by the scale experiment
+## B6. A non-sargable predicate, found by the scale experiment
 
 The first scale run showed the indexed trend query growing (3.3 → 4.6 → 7.0 ms)
 after its answer had stopped growing. Cause: the filter
@@ -95,7 +217,7 @@ on `sale_month` can search, so every year of history was read and discarded.
 Rewritten as `sale_month >= make_date(…)` (same answers, verified): at full size
 6.96 → 3.4 ms, and pages became constant.
 
-## 7. Parallel query hurts on the emulated Mac
+## B7. Parallel query hurts on the emulated Mac
 
 No-index timings, default settings (parallel) vs `max_parallel_workers_per_gather = 0`:
 
@@ -112,19 +234,8 @@ No-index timings, default settings (parallel) vs `max_parallel_workers_per_gathe
   where workers were added, flat where the count stayed at 2.
 - Here every parallel plan was **slower** than serial, by up to 2.5×. Likely
   cause: starting and coordinating worker processes is expensive under x86
-  emulation inside Docker Desktop's VM. Not yet proven.
+  emulation inside Docker Desktop's VM.
 - **Prediction for the Windows run (native x64):** parallel should beat serial
-  at 500k+ rows. If it does, the Mac result was an emulation artefact; if not,
-  the cost is in the Docker setup.
-
-## Open questions for the Windows run
-
-1. Does parallel query help on native x64 (section 7)?
-2. The indexed `pg_silver` block query measures 0.24 ms at 100k but 0.45–0.73 ms
-   at 250k+, while its server execution time (0.11–0.22 ms) and pages (20) are
-   constant. The extra time is outside execution; planning time is now recorded
-   in the scale results to check this.
-3. The PostGIS `mrt_800m` p95 tail (2.3 ms vs median 0.42).
-4. Mac runs vary between sessions (no-index block_detail at full size: 65.5 ms in
-   the index experiment, 84 ms serial / 116 ms parallel in the scale run). Report
-   only same-session comparisons, and official numbers from Windows.
+  at 500k+ rows. **Confirmed (A4):** on Windows, parallel was 1.1–1.6× faster
+  with the same workers and the same pages, so the Mac slowdown was an
+  emulation artefact, not a property of Postgres.
