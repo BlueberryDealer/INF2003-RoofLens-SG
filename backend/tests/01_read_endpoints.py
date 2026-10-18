@@ -1,0 +1,87 @@
+"""Checks the read-only API endpoints against the real databases.
+
+Usage (repo root, both databases up, .env has APP_PG_*, APP_MONGO_*, JWT_SECRET):
+    python backend/tests/01_read_endpoints.py
+
+Uses FastAPI's TestClient (no server needed). Besides status codes, it checks
+that the two engines agree where the API offers both (?engine=mongo|pg).
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+
+results: list[tuple[bool, str, str]] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    results.append((bool(cond), name, detail))
+
+
+with TestClient(app) as c:
+    h = c.get("/api/health").json()
+    check("health: connected as the least-privilege Postgres role",
+          h.get("postgres", {}).get("role") == "rooflens_app", str(h)[:150])
+    check("health: MongoDB reachable as the app user", h.get("mongodb", {}).get("block_profiles", 0) > 0)
+
+    check("lookups: towns", len(c.get("/api/towns").json()) >= 20)
+    check("lookups: flat types", any(f["name"] == "4 ROOM" for f in c.get("/api/flat-types").json()))
+
+    r = c.get("/api/search/rank", params={"flat_type": "4 ROOM", "budget_max": 600000, "w_lease": 3,
+                                          "towns": "TAMPINES,BEDOK", "limit": 5},
+              headers={"X-Session-Id": "test-session-api"})
+    body = r.json()
+    check("rank: 200 with results", r.status_code == 200 and body.get("count", 0) > 0, str(body)[:150])
+    check("rank: weights passed through (w_lease=3)", body.get("params", {}).get("w_lease") == 3)
+    res = body.get("results") or [{}]
+    check("rank: only the requested towns", all(x.get("town") in ("TAMPINES", "BEDOK") for x in res))
+    check("rank: within budget", all(x.get("median_price", 1e12) <= 600000 for x in res))
+    check("rank: every result explains itself", all("strengths" in x and "scores" in x for x in res))
+    check("rank: bad input refused (budget -5 -> 422)",
+          c.get("/api/search/rank", params={"flat_type": "4 ROOM", "budget_max": -5}).status_code == 422)
+
+    b = res[0].get("block_id")
+    d = c.get(f"/api/blocks/{b}").json()
+    check("building: one MongoDB document with prices and nearest amenities",
+          d.get("block_id") == b and d.get("price_summary") and "nearest_m" in d.get("amenities", {}), str(d)[:150])
+    sales = c.get(f"/api/blocks/{b}/sales", params={"months": 24}).json()
+    check("building: recent sales from the Postgres view", isinstance(sales, list) and len(sales) >= 3)
+    nf = c.get("/api/blocks/-1")
+    check("unknown building -> 404 in the {error, detail} shape",
+          nf.status_code == 404 and nf.json().get("error") == "not_found")
+
+    m = c.get(f"/api/blocks/{b}/nearby", params={"type": "mrt", "radius": 1000, "engine": "mongo"}).json()
+    p = c.get(f"/api/blocks/{b}/nearby", params={"type": "mrt", "radius": 1000, "engine": "pg"}).json()
+    check("nearby MRT: MongoDB $geoNear and PostGIS return the same number of exits",
+          len(m) == len(p), f"mongo {len(m)} vs pg {len(p)}")
+    check("nearby MRT: same nearest exit, distances within 1%",
+          not m or (m[0]["name"] == p[0]["name"] and abs(m[0]["distance_m"] - p[0]["distance_m"]) <= 0.01 * p[0]["distance_m"] + 1),
+          f"{m[:1]} vs {p[:1]}")
+
+    town = res[0].get("town", "TAMPINES")
+    tm = c.get("/api/market/trend", params={"town": town, "flat_type": "4 ROOM", "years": 10, "engine": "mongo"}).json()
+    tp = c.get("/api/market/trend", params={"town": town, "flat_type": "4 ROOM", "years": 10, "engine": "pg"}).json()
+    check("trend: MongoDB buckets and Postgres view give the same months",
+          [x["month"] for x in tm] == [x["month"] for x in tp] and len(tm) > 100, f"{len(tm)} vs {len(tp)} months")
+    check("trend: same medians", all(abs(a["median_price"] - b_["median_price"]) < 0.01 for a, b_ in zip(tm, tp)))
+
+    check("JevAI placeholder -> 501", c.post("/api/search/nl").status_code == 501)
+
+    # The search above was logged to MongoDB in the background. Checked INSIDE the
+    # `with` block: leaving it shuts the app down, which closes the MongoDB client.
+    from app.db import mongo
+    logged = mongo.db.search_events.count_documents({"meta.session_id": "test-session-api"})
+    check("the search was logged to MongoDB (time-series)", logged >= 1, f"{logged} events")
+    # (The app user may not delete events: least privilege. They expire after 90 days.)
+
+for ok, name, detail in results:
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"   <- {detail}" if not ok and detail else ""))
+passed = sum(ok for ok, _, _ in results)
+print(f"\n{passed} passed, {len(results) - passed} failed")
+sys.exit(0 if passed == len(results) else 1)

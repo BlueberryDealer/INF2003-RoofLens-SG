@@ -1,0 +1,53 @@
+"""PostgreSQL connection pool and the two ways the API talks to Postgres.
+
+Why a pool: opening a Postgres connection costs a few milliseconds (TCP, auth,
+backend process start). A pool keeps ~10 open and lends them out, so a request
+only pays for its query. psycopg also prepares a query on the server after 5
+uses per connection; benchmarks/FINDINGS.md (A6) measured that this makes the
+live building lookup about 3x faster, and pooled connections keep that benefit.
+
+    read()         a query on public data (silver/gold): no user involved
+    as_user(id)    a transaction that tells Postgres who the user is, so the
+                   row-level security policies of migration 018 apply
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from typing import Iterator
+
+from psycopg import Connection
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+from app.config import settings
+
+pool = ConnectionPool(
+    conninfo=(f"host={settings.pg_host} port={settings.pg_port} dbname={settings.pg_db} "
+              f"user={settings.pg_user} password={settings.pg_password} application_name=rooflens-api"),
+    min_size=1,
+    max_size=10,                     # below the role's CONNECTION LIMIT 20 (migration 018)
+    kwargs={"row_factory": dict_row, "autocommit": True},
+    open=False,                      # opened in main.py when the app starts
+)
+
+
+@contextmanager
+def read() -> Iterator[Connection]:
+    """A connection for read-only queries on silver/gold."""
+    with pool.connection() as conn:
+        yield conn
+
+
+@contextmanager
+def as_user(user_id: int | None) -> Iterator[Connection]:
+    """One transaction, run as this user.
+
+    set_config(..., true) scopes the setting to THIS transaction only, so a
+    pooled connection never carries one user's identity into the next request.
+    Every query inside is then filtered by row-level security: a missing WHERE
+    clause can at worst return the user's own rows, never someone else's."""
+    with pool.connection() as conn, conn.transaction():
+        conn.execute("SELECT set_config('app.user_id', %s, true)",
+                     ("" if user_id is None else str(user_id),))
+        yield conn
