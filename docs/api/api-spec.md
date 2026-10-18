@@ -130,7 +130,22 @@ and flatten `months[]`. Optional `engine=pg` reads `gold.market_monthly` (see
 
 ## 4. Users and watchlist (Postgres `app` schema, CRUD)
 
-Tables arrive in **migration 018** (draft below; final names may differ slightly).
+Tables are in **migration 018** (`database/postgres/migrations/018_app_schema_and_roles.sql`;
+summary below). Tests showing every rule enforced: `database/postgres/tests/01_app_security_checks.sql`.
+
+**Required in every request that touches `app` tables: tell Postgres who the user is.**
+Row-level security hides and protects other users' rows, but only if the
+transaction carries the user id:
+
+```python
+with pool.connection() as conn, conn.transaction():
+    conn.execute("SELECT set_config('app.user_id', %s, true)", (str(user_id),))  # true = this transaction only
+    rows = conn.execute("SELECT * FROM app.v_watchlist_status").fetchall()       # already filtered to this user
+```
+
+Without it the user sees no rows and every insert is refused (42501). Keep
+`WHERE user_id = ...` in your queries anyway; RLS is the safety net, not a reason
+to skip it.
 
 ```sql
 app.app_user   (user_id PK, email UNIQUE + format CHECK, display_name NOT NULL,
@@ -149,12 +164,12 @@ app.v_watchlist_status   -- view: watchlist + current median from gold, change s
 
 | Endpoint | Operation | Demonstrates |
 |---|---|---|
-| `POST /api/auth/register` `{email, display_name, password}` | `INSERT ... crypt(%s, gen_salt('bf'))` | UNIQUE + CHECK constraints (duplicate email → 409; bad email → 400); hashing in the database |
-| `POST /api/auth/login` `{email, password}` | `SELECT user_id FROM app.app_user WHERE email = %s AND password_hash = crypt(%s, password_hash)` | password check without the API ever seeing the hash logic |
+| `POST /api/auth/register` `{email, display_name, password}` | `SELECT app.register_user(%s, %s, %s)` → new user_id | case-insensitive unique email (409), email format CHECK (400), password ≥ 8 chars (400); bcrypt hashing inside the database |
+| `POST /api/auth/login` `{email, password}` | `SELECT app.authenticate(%s, %s)` → user_id or NULL (→ 401) | the API never reads or compares password hashes (it isn't even allowed to `SELECT password_hash`) |
 | `GET /api/me` / `PATCH /api/me` `{display_name}` | SELECT / UPDATE | Read / Update |
 | `DELETE /api/me` | see "Deleting a user" below | cascading delete across both databases |
 | `GET /api/me/watchlist` | `SELECT * FROM app.v_watchlist_status WHERE user_id = %s` | view joining app data with gold analytics |
-| `POST /api/me/watchlist` `{block_id, flat_type, target_price?, note?}` | INSERT (snapshot `added_median` from gold in the same statement) | composite PK (already saved → 409); FK (unknown building → 404) |
+| `POST /api/me/watchlist` `{block_id, flat_type_id, target_price?, note?}` | `INSERT INTO app.watchlist (user_id, block_id, flat_type_id, target_price, note)`; a trigger fills `added_median` | composite PK (already saved → 409); FK (unknown building → 404); trigger |
 | `PATCH /api/me/watchlist/{block_id}/{flat_type}` `{target_price?, note?}` | UPDATE | CHECK constraints (negative price → 400) |
 | `DELETE /api/me/watchlist/{block_id}/{flat_type}` | DELETE | Delete |
 | `GET /api/me/alerts` | `... v_watchlist_status WHERE user_id = %s AND alert_triggered` | derived alerts from a view, no stored state |
