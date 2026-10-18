@@ -211,7 +211,8 @@ BUILDERS = {"block_profiles": block_profile_ops, "amenities": amenity_ops,
 
 def mongo_db():
     uri = (f"mongodb://{os.environ['MONGO_ROOT_USER']}:{os.environ['MONGO_ROOT_PASSWORD']}"
-           f"@{os.getenv('MONGO_HOST', 'localhost')}:{os.getenv('MONGO_PORT', '27017')}/?authSource=admin")
+           f"@{os.getenv('MONGO_HOST', 'localhost')}:{os.getenv('MONGO_PORT', '27017')}/"
+           f"?authSource=admin&directConnection=true")   # single-node replica set (docker-compose.yml)
     return MongoClient(uri)[os.environ["MONGO_DB"]]
 
 

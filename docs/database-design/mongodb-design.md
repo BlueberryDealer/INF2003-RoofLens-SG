@@ -164,11 +164,19 @@ request body.
 MongoDB per building (transaction counts, medians) and recomputes each review
 summary from `reviews`, reporting any drift.
 
-**Known gap.** Saving a review is two writes (insert into `reviews`, update the
-summary in `block_profiles`). On a standalone MongoDB server these are not
-atomic; Rule 7 repairs any drift. Running MongoDB as a replica set would allow a
-multi-document transaction instead. Decision deferred until the NoSQL lectures
-cover transactions and replication.
+**Transactions (was a known gap, resolved 18 Oct).** Saving a review is two
+writes: insert into `reviews`, update the summary in `block_profiles`. MongoDB
+now runs as a single-node replica set (`docker-compose.yml`), so both writes go
+in one multi-document transaction (`backend/app/services/reviews.py`): a review
+for a building that doesn't exist is inserted, the summary update finds no
+building, and the transaction rolls the insert back. Rule 7's reconciliation
+stays as a second line of defence. Tested in `tests/02_reviews_and_privileges.py`.
+
+**Least privilege.** The API connects as `rooflens_app` with a custom role
+(`scripts/setup/create_mongo_app_user.py`): read everything; write only
+`reviews`, `block_profiles` (update) and `search_events` (insert). Unlike
+Postgres, MongoDB cannot restrict a privilege to one *field*, so Rule 3 (the API
+writes only `reviews.*` in `block_profiles`) is enforced by the code, not the server.
 
 ## 5. Is the NoSQL design independent of the SQL design?
 

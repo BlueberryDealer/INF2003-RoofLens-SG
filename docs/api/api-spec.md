@@ -200,17 +200,24 @@ Validator: rating 1–5, `aspects` any name → int 1–5, ≤10 unique tags, te
 
 Before inserting, check the building exists: `block_profiles.count_documents({"_id": id}, limit=1)` (Rule 6).
 
-**Transactions need a replica set.** Migration 018's companion change switches the
-MongoDB container to a single-node replica set. Write the review functions to take
-an optional `session` now (`with client.start_session() as s: with s.start_transaction(): ...`);
-until the replica set exists, run them without the transaction. The function
-signatures stay the same. Mowli will provide a reference implementation of the
-review write path; please call it rather than writing your own.
+**Use the reference implementation: `backend/app/services/reviews.py`.** Call its
+functions from the endpoints instead of writing your own MongoDB code:
+`add_review`, `update_review`, `delete_review`, `delete_user_reviews` (account
+deletion), `mark_helpful`, `list_reviews`, `search_reviews`. Each write runs as
+one transaction (MongoDB is now a single-node replica set) and raises
+`ReviewError(code, status, detail)`: return `status` as the HTTP code.
+Tests: `database/mongodb/tests/02_reviews_and_privileges.py`.
+
+Connect as the MongoDB app user (`APP_MONGO_USER`, created by
+`scripts/setup/create_mongo_app_user.py`) with
+`mongodb://USER:PASS@localhost:27017/?authSource=rooflens&directConnection=true`.
+`directConnection=true` is required with the single-node replica set.
 
 ## 6. Search events and analytics (MongoDB)
 
 Every `/search/rank` and `/search/nl` call inserts one event (after responding;
-a logging failure must not fail the search):
+a logging failure must not fail the search). Use `log_search()`,
+`search_summary()` and `review_aspects()` from `backend/app/services/analytics.py`:
 
 ```js
 { ts: new Date(), meta: { session_id, user_id /* or null */, source: "form" | "nl" },

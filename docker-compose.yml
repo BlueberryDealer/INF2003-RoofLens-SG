@@ -41,11 +41,34 @@ services:
     volumes:
       - mongo_data:/data/db
       - ./database/mongodb/setup:/docker-entrypoint-initdb.d:ro
+    # Single-node REPLICA SET (rs0) instead of a standalone server, because
+    # multi-document transactions (saving a review + updating the building's
+    # review summary atomically) only exist on replica sets.
+    # A replica set with authentication needs a keyfile for members to
+    # authenticate each other; with one member it is a formality, so it is
+    # generated fresh at every start (never stored in git).
+    entrypoint:
+      - bash
+      - -c
+      - |
+        head -c 756 /dev/urandom | base64 > /data/keyfile
+        chmod 400 /data/keyfile && chown 999:999 /data/keyfile
+        exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --keyFile /data/keyfile
+    # The healthcheck also initiates the replica set the first time (idempotent),
+    # and reports healthy only once this node is the writable PRIMARY.
+    # Clients connect with directConnection=true (the member is named localhost:27017).
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD"
+          --authenticationDatabase admin --eval
+          "try { rs.status() } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'localhost:27017'}]}) }
+          quit(db.hello().isWritablePrimary ? 0 : 1)"
       interval: 5s
-      timeout: 5s
-      retries: 10
+      timeout: 10s
+      retries: 20
+      start_period: 20s
 
 # Named volumes live inside Docker, not in the repo, so database files
 # never get committed and behave the same on Mac, Windows and Linux.
