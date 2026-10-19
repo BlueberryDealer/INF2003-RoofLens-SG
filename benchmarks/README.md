@@ -126,6 +126,13 @@ make it a fair three-way comparison.)
    everywhere - overhead dominates a tiny table - so the full data decides.
    Since 024, `index_experiment.py`, `write_cost.py` and `scale_experiment.py`
    sum sizes over the partitions (a partitioned parent reports 0 bytes).
+6. **OLAP cube** (`olap_experiment.py`): migration 026 precomputes
+   `gold.market_cube` with `GROUP BY ROLLUP(region, town), CUBE(flat_type),
+   ROLLUP(year)` (12 grouping sets in one pass). The script asks a drill-down
+   session's six questions (by region -> a region by town -> a town by flat
+   type -> by year, plus a slice and a dice) through the API's own code, from
+   the cube and live from the sales, checks every answer is identical, and
+   reports both times plus the cube's build time and size.
 
 ## Moving the data to the Windows PC
 

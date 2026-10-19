@@ -384,3 +384,24 @@ table.data td { border-bottom: 1px solid var(--line); padding: var(--s2); }
   .listing-actions { justify-content: flex-start; }
   .deal-price { align-items: flex-start; }
 }
+
+/* ------------------------------------------------------------- market explorer */
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-bottom: var(--s3); font-weight: 700; }
+.crumbs > span { display: inline-flex; gap: var(--s2); align-items: center; color: var(--muted); }
+.crumbs [aria-current="page"] { color: var(--ink); text-decoration: none; cursor: default; }
+.explorer-controls { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); align-items: center; margin-bottom: var(--s4); }
+.explorer-controls select { width: auto; }
+.segmented { display: inline-flex; align-items: center; gap: var(--s1); flex-wrap: wrap; }
+.segmented > span { color: var(--muted); margin-right: var(--s1); }
+.segmented button { border-radius: 999px; padding: var(--s1) var(--s3); }
+.segmented button.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 700; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s4); }
+.kpis > div { background: var(--bg); border-radius: var(--radius-sm); padding: var(--s3) var(--s4); }
+.kpis span { display: block; color: var(--muted); font-size: 0.85rem; }
+.kpis strong { font-family: var(--heading); font-size: 1.35rem; }
+.explorer-chart { margin: 0 0 var(--s4); }
+.explorer-chart figcaption { font-weight: 700; margin-bottom: var(--s2); }
+.explorer-chart small { font-weight: 400; color: var(--muted); }
+.chart-tip { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--s2) var(--s3);
+             box-shadow: var(--shadow); font-size: 0.9rem; }
+@media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

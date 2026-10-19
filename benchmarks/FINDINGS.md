@@ -346,3 +346,39 @@ Size with indexes: 170 MB unpartitioned, 201 MB partitioned (+18%).
   lifecycle (archive/drop a year by DETACH, no DELETE + VACUUM), with hot reads
   served from gold. At this size it is not a speed feature; it would become one
   at tens of millions of rows or data larger than memory.
+
+## B10. OLAP cube vs live aggregation (`20261019-154356_..._olap.md`, n = 30)
+
+`gold.market_cube` (migration 026): one pass of
+`GROUP BY ROLLUP(region, town), CUBE(flat_type), ROLLUP(year)` over all ~1M sales
+-> 6,909 cells, 1.5 MB, built in 7.1 s. Six questions of a drill-down session, through
+the API's own code, from the cube and live from the sales:
+
+| question | rows | cube (ms) | live (ms) | cube faster by |
+|---|---|---|---|---|
+| all of Singapore, by region | 5 | 0.53 | 1,880 | 3,528x |
+| West, by town (drill-down) | 7 | 0.53 | 684 | 1,283x |
+| Jurong West, by flat type (drill-down) | 5 | 0.55 | 199 | 364x |
+| Jurong West 4-room, by year (pivot) | 37 | 1.06 | 145 | 136x |
+| 2026, by town (slice) | 26 | 0.71 | 223 | 313x |
+| 4-room in 2026, by region (dice) | 5 | 0.68 | 214 | 312x |
+
+Every answer identical (also checked by `backend/tests/04_insights.py`, 15 checks,
+including towns summing to their region and regions to the total).
+
+- **Cube time is flat (0.5-1 ms) whatever the slice; live time grows with the
+  rows in the slice**: 145 ms for one town's 4-room flats, 1.9 s for all of
+  Singapore. Live, the opening view of the explorer alone would take ~2 s and a
+  six-click session 3.3 s; from the cube the whole session takes 4 ms.
+- **Cost:** 7.1 s per data load (`gold.refresh()`) and 1.5 MB. That is less than
+  four live "all of Singapore" queries, so the cube pays for itself within the
+  first two sessions after each monthly load.
+- **Why the cube is built from the sales, not from `gold.market_monthly`:** a
+  median cannot be rolled up from smaller groups (the median of monthly medians
+  is not the yearly median). Counts and sums could be; medians must see the rows.
+  So the cube is one pass over the facts with grouping sets, not a sum of other
+  aggregates.
+- The rolled-up "all" is a NULL; `GROUPING()` distinguishes it from a real NULL,
+  and the unique index uses `NULLS NOT DISTINCT` (PostgreSQL 15+) so each cell is
+  exactly one row (also what `REFRESH ... CONCURRENTLY` requires).
+- Note 2026 is a partial year (to October) in this data.

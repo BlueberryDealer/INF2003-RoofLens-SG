@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CHART, flatLabel, title } from '../components/ui';
+import MarketExplorer from '../components/MarketExplorer';
 import { useApi } from '../hooks/useApi';
 
 const band = (b) => (typeof b === 'number' ? `from $${b / 1000}k` : b);
@@ -15,9 +16,10 @@ export default function InsightsPage() {
 
   return (
     <div className="stack">
+      <MarketExplorer />
       <section className="panel">
         <div className="panel-head">
-          <h1 className="page-title">What other buyers are looking for</h1>
+          <h2>What other buyers are looking for</h2>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">
             <option value={1}>Last 24 hours</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option>
           </select>

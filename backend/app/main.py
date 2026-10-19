@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import errors
-from app.api import blocks, market, reviews, search, users
+from app.api import blocks, insights, market, reviews, search, users
 from app.config import settings
 from app.db import mongo, postgres
 
@@ -37,6 +37,7 @@ app.include_router(blocks.router)
 app.include_router(users.router)
 app.include_router(reviews.router)
 app.include_router(market.router)
+app.include_router(insights.router)
 
 
 @app.get("/api/health", tags=["health"])
