@@ -30,6 +30,9 @@ PG_CODES = {
     "23502": (400, "missing_value"),         # not_null_violation
     "22P02": (400, "invalid_input"),         # invalid_text_representation (e.g. 'abc' as a number)
     "57014": (503, "query_timeout"),         # statement_timeout (5 s on the app role)
+    "23P01": (409, "slot_taken"),            # exclusion_violation (e.g. a viewing slot already booked)
+    "40001": (409, "try_again"),             # serialization_failure
+    "40P01": (409, "try_again"),             # deadlock_detected
 }
 
 
@@ -38,7 +41,7 @@ def _body(status: int, code: str, detail: str) -> JSONResponse:
 
 
 HTTP_CODES = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found",
-              409: "already_exists", 501: "not_implemented"}
+              409: "conflict", 501: "not_implemented"}
 
 
 def install(app: FastAPI) -> None:
@@ -54,6 +57,11 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(psycopg.Error)
     async def postgres_error(_: Request, e: psycopg.Error):
+        if e.sqlstate and e.sqlstate.startswith("RL"):
+            # Our own codes from migration 021's functions: 'RL409' = HTTP 409, with
+            # a message written for the user ("this flat is no longer taking offers").
+            status = int(e.sqlstate[2:])
+            return _body(status, HTTP_CODES.get(status, "refused"), e.diag.message_primary)
         if e.sqlstate in PG_CODES:
             status, code = PG_CODES[e.sqlstate]
             # The constraint name tells the user which rule was broken.

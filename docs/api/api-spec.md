@@ -48,8 +48,9 @@ Ranked buildings for a buyer's criteria.
 
 | Query param | Type | Default | Maps to `gold.rank_blocks(...)` |
 |---|---|---|---|
-| `flat_type` | text, required | – | `p_flat_type` (e.g. `4 ROOM`) |
+| `flat_type` | text | all | `p_flat_type` (e.g. `4 ROOM`; omit or `ALL` = all flat types, migration 020) |
 | `budget_max` | number, required | – | `p_budget_max` |
+| `budget_min` | number | 0 | `p_budget_min` (migration 019; 400 if above `budget_max`) |
 | `min_lease` | int | 0 | `p_min_lease` (remaining years) |
 | `towns` | comma list | all | `p_towns` (text array) |
 | `hub_id` | int | none | `p_hub_id` (commute not implemented yet: ignored, reported under `missing`) |

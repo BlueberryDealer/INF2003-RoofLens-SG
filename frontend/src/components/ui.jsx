@@ -1,0 +1,93 @@
+// Small shared pieces used across pages.
+
+export const money = (v) =>
+  v === null || v === undefined ? '–' : `$${Math.round(Number(v)).toLocaleString('en-SG')}`;
+
+// "No maximum" is sent as a very high ceiling, since the ranking needs a number.
+export const NO_MAX = 20000000;
+
+// 450000 -> "$450k", 1200000 -> "$1.2M": for labels that must stay short.
+export const shortMoney = (v) =>
+  v >= 1000000 ? `$${(v / 1000000).toFixed(v % 1000000 ? 1 : 0)}M` : `$${Math.round(v / 1000)}k`;
+
+// A price range as a buyer would say it.
+export const priceRange = (min = 0, max = NO_MAX) => {
+  const lo = Number(min) || 0;
+  const hi = Number(max) || NO_MAX;
+  if (!lo && hi >= NO_MAX) return 'Any price';
+  if (!lo) return `Up to ${shortMoney(hi)}`;
+  if (hi >= NO_MAX) return `From ${shortMoney(lo)}`;
+  return `${shortMoney(lo)} – ${shortMoney(hi)}`;
+};
+
+// "BEDOK NTH RD" -> "Bedok Nth Rd"
+export const title = (s) => (s || '').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
+// Charts draw SVG, whose attributes can't read CSS variables: same values as styles.css.
+export const CHART = { ink: '#3b5bdb', grid: '#e3e8f0', muted: '#5b6785' };
+
+// "4 ROOM" -> "4-room", "MULTI GENERATION" -> "Multi-generation", as HDB writes them
+export const flatLabel = (t) => {
+  const s = (t || '').toLowerCase().replace(' ', '-');
+  return /^\d/.test(s) ? s : s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+// Flat type for display, where "" / "ALL" / null mean every flat type.
+export const typeLabel = (t) => (!t || String(t).toUpperCase() === 'ALL' ? 'All flat types' : flatLabel(t));
+
+// One result row is a building AND a flat type (with "All flat types" a building can appear twice).
+export const rowKey = (r) => `${r.block_id}-${r.flat_type}`;
+
+export const metres = (v) =>
+  v === null || v === undefined ? '–' : v >= 1000 ? `${(v / 1000).toFixed(1)} km` : `${Math.round(v)} m`;
+
+// The painted block number, as on the side of an HDB block.
+export function BlockPlate({ number, size = 'md' }) {
+  return (
+    <span className={`plate plate-${size}`} aria-label={`Block ${number}`}>
+      <small aria-hidden="true">Blk</small>
+      <span>{number}</span>
+    </span>
+  );
+}
+
+// key in `scores`, label shown, the name rank_blocks() uses in strengths/weakness/missing
+export const FACTORS = [
+  ['affordability', 'Price vs similar flats', 'price vs comparable flats'],
+  ['mrt', 'MRT', 'MRT access'],
+  ['schools', 'Primary schools', 'schools nearby'],
+  ['food', 'Hawker food', 'hawker food nearby'],
+  ['green', 'Parks', 'green space'],
+  ['lease', 'Lease left', 'remaining lease'],
+  ['commute', 'Commute', 'commute'],
+];
+export const FACTOR_LABEL = Object.fromEntries(FACTORS.map(([, label, db]) => [db, label]));
+// Factors shown to users. Commute stays hidden until travel-time data is loaded.
+export const SHOWN = FACTORS.filter(([key]) => key !== 'commute');
+
+// One thin bar per factor; 50 is neutral (marked), missing data is shown hatched.
+export function ScoreBars({ scores, missing = [] }) {
+  const gaps = new Set(missing);
+  return (
+    <dl className="scores">
+      {SHOWN.map(([key, label, db]) => {
+        const gap = gaps.has(db);
+        const v = scores?.[key];
+        return (
+          <div key={key} className={gap ? 'score missing' : 'score'}>
+            <dt>{label}</dt>
+            <dd>
+              <span className="bar"><span style={{ width: `${gap ? 100 : v ?? 0}%` }} /></span>
+              <span className="num">{gap ? '–' : Math.round(v)}</span>
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+export function Problem({ error, children }) {
+  if (!error && !children) return null;
+  return <p className="problem" role="alert">{children || error}</p>;
+}

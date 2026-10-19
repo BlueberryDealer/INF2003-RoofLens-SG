@@ -87,6 +87,45 @@ make it a fair three-way comparison.)
    plus `pg_silver` without the 017 indexes. Tests the expectation: sequential
    scan grows linearly, indexed lookup ~log n, precomputed ~flat. Ends with the
    full data loaded and synced (restores it if the run stops early).
+4. **Concurrency** (`concurrency.py`): many clients act on the same thing at the
+   same instant, released together by a barrier, one connection each. Three
+   experiments, each comparing naive check-then-write code with the mechanisms
+   of migration 021: (1) N buyers book the same viewing slot - naive READ
+   COMMITTED vs `SELECT ... FOR UPDATE` vs SERIALIZABLE with retries vs the
+   EXCLUDE constraint; (2) a seller accepts N offers at once - naive vs the
+   partial unique index vs `FOR UPDATE`; (3) throughput when nobody conflicts.
+   Runs in a scratch schema `bench_cc` (dropped at the end). First run (dev VM,
+   16 clients, 2 ms think time): naive double-booked in 8/8 rounds (up to 16
+   bookings of one slot) and accepted up to 16 offers on one listing, or
+   deadlocked; every mechanism gave exactly one winner. Without conflicts the
+   constraint was fastest (~2,000 bookings/s), the listing lock and
+   SERIALIZABLE ~10x slower (one lock queue; ~3 retries per booking).
+   On the Mac (32 clients) the EXCLUDE constraint also DEADLOCKED: it inserts the
+   row and then checks it, so two buyers of one slot each wait for the other's
+   uncommitted row. Still no double booking, but the losers got 40P01 instead of
+   "taken". Hence: the script retries deadlocks like serialization failures, the
+   API retries bookings (postgres.retrying), and a fifth strategy, an advisory
+   lock on (listing, slot), makes same-slot buyers queue instead (no deadlocks,
+   other slots unaffected: ~2,200 vs ~2,800 bookings/s on the dev VM).
+   Mac run (32 clients, 20 rounds): constraint alone 4,887 deadlocks and 93
+   buyers giving up; slot lock 0 and 0, at 3,760 vs 5,351 bookings/s without
+   conflicts. So app.book_viewing() takes the slot lock (migration 023), with
+   the constraint kept as the guarantee. Results tables have "correct?" (one
+   winner) and "clean?" (every client got a real answer, no errors) columns.
+5. **Partitioning** (`partition_experiment.py`): migration 024 splits
+   `silver.resale_transaction` into one partition per year. The script builds an
+   unpartitioned copy (same rows, keys and 017 indexes, vacuumed the same way)
+   and runs six queries on both with `EXPLAIN (ANALYZE, TIMING OFF)`, reporting
+   planning and execution time separately and how many partitions were read:
+   recent 2 years, one building's recent sales, a town's 10-year trend, one old
+   year, one building all-time (no date filter: every partition), and the whole
+   table. Then removes one old year both ways inside a rolled-back transaction:
+   `DELETE` vs `DETACH PARTITION`. Expectation: date-filtered queries and the
+   removal win, queries without a date filter lose (one index probe per year,
+   more planning). On the 8,640-row dev copy partitioning lost almost
+   everywhere - overhead dominates a tiny table - so the full data decides.
+   Since 024, `index_experiment.py`, `write_cost.py` and `scale_experiment.py`
+   sum sizes over the partitions (a partitioned parent reports 0 bytes).
 
 ## Moving the data to the Windows PC
 

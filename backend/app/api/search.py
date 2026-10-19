@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from app.auth import optional_user
@@ -32,8 +32,9 @@ def weight():
 @router.get("/search/rank")
 def rank(
     background: BackgroundTasks,
-    flat_type: str = Query(..., examples=["4 ROOM"]),
+    flat_type: str | None = Query(None, examples=["4 ROOM"], description="omit (or ALL) for all flat types"),
     budget_max: float = Query(..., gt=0, examples=[600000]),
+    budget_min: float = Query(0, ge=0, examples=[400000], description="lowest median price; 0 = no minimum"),
     min_lease: int = Query(0, ge=0, le=99, description="minimum remaining lease in years"),
     towns: str | None = Query(None, description="comma-separated, e.g. TAMPINES,BEDOK"),
     hub_id: int | None = Query(None, description="commute factor: not implemented yet, reported under 'missing'"),
@@ -43,8 +44,13 @@ def rank(
     user_id: int | None = Depends(optional_user),
     x_session_id: str | None = Header(None, description="random id the frontend keeps per browser"),
 ):
+    if budget_min > budget_max:
+        raise HTTPException(status_code=400, detail="budget_min cannot be more than budget_max")
     town_list = [t.strip().upper() for t in towns.split(",") if t.strip()] if towns else None
-    params = {"flat_type": flat_type.upper(), "budget_max": budget_max, "min_lease": min_lease,
+    # No flat type (or "ALL") = every flat type: rank_blocks() then ranks
+    # (building, flat type) pairs, and each row says which flat type it is.
+    ft = flat_type.strip().upper() if flat_type and flat_type.strip() else None
+    params = {"flat_type": None if ft == "ALL" else ft, "budget_max": budget_max, "budget_min": budget_min, "min_lease": min_lease,
               "towns": town_list, "hub_id": hub_id,
               "w_affordability": w_affordability, "w_commute": w_commute, "w_mrt": w_mrt,
               "w_schools": w_schools, "w_food": w_food, "w_green": w_green, "w_lease": w_lease,
@@ -55,13 +61,22 @@ def rank(
         # Python float as double precision and a small int as smallint, and Postgres
         # picks a function only on an exact type match (it will not silently turn
         # double precision into numeric, which could change the value).
+        # The ranking, joined to each building's location and postal code for the map.
         rows = conn.execute("""
-            SELECT * FROM gold.rank_blocks(
+            SELECT r.*, l.postal_code, h.max_storey,
+                   ST_Y(l.location::geometry) AS lat, ST_X(l.location::geometry) AS lng
+            FROM gold.rank_blocks(
                 %(flat_type)s::text, %(budget_max)s::numeric, %(min_lease)s::int, %(towns)s::text[],
                 %(hub_id)s::int,
                 %(w_affordability)s::numeric, %(w_commute)s::numeric, %(w_mrt)s::numeric,
                 %(w_schools)s::numeric, %(w_food)s::numeric, %(w_green)s::numeric, %(w_lease)s::numeric,
-                3, %(limit)s::int)
+                3, %(limit)s::int, %(budget_min)s::numeric) r
+            LEFT JOIN silver.v_block_location l USING (block_id)
+            -- Highest storey ever sold in the building: drives the height of its illustration.
+            -- Precomputed (migration 025): computing it here probed all 38 yearly
+            -- partitions per result, ~2 ms each (benchmarks/partition_experiment.py).
+            LEFT JOIN gold.block_sale_facts h ON h.block_id = r.block_id
+            ORDER BY r.rank
         """, params).fetchall()
     latency_ms = (time.perf_counter() - t0) * 1000
 
@@ -70,7 +85,8 @@ def rank(
     background.add_task(
         analytics.log_search, mongo.db, session_id=x_session_id or str(uuid.uuid4()), user_id=user_id,
         source="form", results_count=len(rows), latency_ms=latency_ms,
-        filters={k: v for k, v in params.items() if k not in ("limit",) and v is not None})
+        filters={**{k: v for k, v in params.items() if k not in ("limit",) and v is not None},
+                 "flat_type": params["flat_type"] or "ALL"})
     return {"params": params, "count": len(rows), "results": rows}
 
 

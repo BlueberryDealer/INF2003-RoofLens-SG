@@ -13,10 +13,12 @@ live building lookup about 3x faster, and pooled connections keep that benefit.
 
 from __future__ import annotations
 
+import random
+import time
 from contextlib import contextmanager
-from typing import Iterator
+from typing import Callable, Iterator, TypeVar
 
-from psycopg import Connection
+from psycopg import Connection, errors
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -51,3 +53,25 @@ def as_user(user_id: int | None) -> Iterator[Connection]:
         conn.execute("SELECT set_config('app.user_id', %s, true)",
                      ("" if user_id is None else str(user_id),))
         yield conn
+
+
+T = TypeVar("T")
+
+
+def retrying(fn: Callable[[], T], attempts: int = 4) -> T:
+    """Run a whole transaction again if Postgres aborted it to resolve a conflict.
+
+    A deadlock (40P01) or serialization failure (40001) means "you lost a race,
+    nothing was written, try again" - the standard response is to retry. Found in
+    benchmarks/concurrency.py: when many buyers book the SAME slot at once, the
+    exclusion constraint (which inserts, then checks) can make two of them wait
+    for each other. On the retry the winner has committed, so the loser gets the
+    clean answer: 409 slot taken. fn must open its own transaction."""
+    for attempt in range(attempts):
+        try:
+            return fn()
+        except (errors.DeadlockDetected, errors.SerializationFailure):
+            if attempt == attempts - 1:
+                raise
+            time.sleep(random.uniform(0, 0.02 * (attempt + 1)))      # back off a little, randomly
+    raise AssertionError("unreachable")

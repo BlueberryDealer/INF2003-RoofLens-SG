@@ -265,3 +265,84 @@ No-index timings, default settings (parallel) vs `max_parallel_workers_per_gathe
   at 500k+ rows. **Confirmed (A4):** on Windows, parallel was 1.1–1.6× faster
   with the same workers and the same pages, so the Mac slowdown was an
   emulation artefact, not a property of Postgres.
+
+## B8. Concurrency (`20261019-093232_Mac_concurrency.md`, 32 clients, 20 rounds)
+
+Many clients act on the same thing at the same instant (`concurrency.py`).
+Correct = one winner; clean = every client got a real answer, no errors.
+
+| booking race (same slot) | correct? | clean? | double bookings | deadlocks | gave up | bookings/s, no conflicts |
+|---|---|---|---|---|---|---|
+| naive check-then-insert | no | yes | 20/20 rounds, up to 32 on one slot | 0 | 0 | 3,665 |
+| lock the listing (`FOR UPDATE`) | yes | yes | 0 | 0 | 0 | 201 |
+| `SERIALIZABLE` + retry | yes | yes | 0 | 0 (620 serialization retries) | 0 | 932 (9,189 retries) |
+| `EXCLUDE` constraint + retry | yes | **no** | 0 | 3,262 | 62 | 5,270 |
+| advisory lock on (listing, slot) + constraint | yes | yes | 0 | 0 | 0 | 3,894 |
+
+| accept race (one listing) | correct? | clean? | most accepted | deadlocks |
+|---|---|---|---|---|
+| naive | no | no | 32 | 527 |
+| partial unique index only | yes | no | 1 | 559 (+61 unique-index errors) |
+| `FOR UPDATE` (app.accept_offer) | yes | yes | 1 | 0 (620 clean refusals) |
+
+- Naive code is wrong under concurrency every time: check-then-write lets every
+  client pass the check before anyone writes.
+- The `EXCLUDE` constraint never allowed a double booking, but it inserts and
+  THEN checks, so same-slot buyers wait on each other's uncommitted rows and
+  deadlock (confirmed in two separate runs; not seen on the Linux dev VM, so it
+  depends on timing). Correct is not the same as clean.
+- Locking the whole listing is correct and clean but serialises every booking
+  of the listing: 19x fewer bookings/s than the slot lock when nobody conflicts.
+- `SERIALIZABLE` aborted ~2 transactions per booking that never conflicted:
+  its predicate locks cover index pages, not individual slots, so neighbouring
+  slots look like conflicts.
+- **Decision:** `app.book_viewing()` takes the slot lock (migration 023), with the
+  constraint kept as the guarantee; `app.accept_offer()` keeps `FOR UPDATE`.
+- Mac = x86 emulation (see B7): the correctness columns stand; take the speeds
+  from a Windows run before quoting them (to do: A7).
+
+## B9. Partitioning by year (`20261019-150348_..._partitioning.md`, 1990-2026, 38 partitions, n = 30)
+
+Migration 024 split `silver.resale_transaction` (~1M rows) into one partition per
+year. Compared with an unpartitioned copy with the same rows, keys and indexes.
+
+| query | unpartitioned (ms) | partitioned (ms) | partitioned vs not | partitions read |
+|---|---|---|---|---|
+| recent_2y (date filter) | 18.9 | 16.9 | 1.1x faster | 4 of 38 |
+| one_old_year (one year) | 2.3 | 2.0 | 1.2x faster | 1 of 38 |
+| block_recent (building + date) | 0.02 | 0.12 | 4.5x slower | 4 of 38 |
+| trend_10y_town (date + joins) | 4.7 | 10.5 | 2.2x slower | 12 of 38 |
+| block_all_time (no date filter) | 0.06 | 2.16 | 35x slower | 38 of 38 |
+| whole_table | 107 | 108 | same | 38 of 38 |
+| block_all_time from gold (migration 025) | - | 0.02 | 3x faster than unpartitioned | - |
+
+Fresh plans (plan + run). With prepared statements the gaps shrink but keep their
+direction (block_all_time 9.4x, block_recent 1.4x slower; recent_2y 1.2x faster).
+Removing a year (19,373 rows): DELETE 8.4 ms, DETACH PARTITION 4.2 ms.
+Size with indexes: 170 MB unpartitioned, 201 MB partitioned (+18%).
+
+- **Pruning works**, at plan time (literal dates) and at run time (dates from a
+  subquery: skipped partitions show "never executed"). But at ~1M rows (fits in
+  memory) a B-tree on `sale_month` already reaches the same rows, so the gain on
+  date-filtered queries is only 10-20%.
+- **Why the trend query got slower:** same plan shape on both tables (642
+  buildings in the town, nested loop into the sales index), but the inner side
+  is one index search per building unpartitioned and an Append of **12** index
+  searches per building partitioned: 642 x 12 = 7,704 index descents instead
+  of 642, most finding 0-1 rows.
+- **Why single-building lookups got slower:** planning grows with the number
+  of partitions considered (0.01 -> 0.10 ms; 2.04 ms when all 38 are), and with
+  no date filter every year's index is searched. Prepared statements don't
+  remove it: in PostgreSQL 16 a cached generic plan still has to open and lock
+  every partition it may touch.
+- **The app's own hot paths are unaffected:** the trend chart and ranking read
+  gold materialized views, not silver. The one silver query on a hot path
+  (highest floor per building, 30x per search) moved to `gold.block_sale_facts`
+  (migration 025): 0.02 ms, faster than before partitioning.
+- **Size +18%:** the primary key and the source-row unique key must include
+  `sale_month` (wider entries), plus per-partition overhead (38 tables, 4 index
+  trees each).
+- **Decision:** keep partitioning for growth (~25k rows/month) and data
+  lifecycle (archive/drop a year by DETACH, no DELETE + VACUUM), with hot reads
+  served from gold. At this size it is not a speed feature; it would become one
+  at tens of millions of rows or data larger than memory.

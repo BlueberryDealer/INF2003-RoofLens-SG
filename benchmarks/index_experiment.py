@@ -107,7 +107,12 @@ def main() -> None:
                 t0 = time.perf_counter()
                 pg.execute(INDEXES[name])
                 build_s += time.perf_counter() - t0
-                size += pg.execute("SELECT pg_relation_size(%s) AS b", (f"silver.{name}",)).fetchone()["b"]
+                # Since migration 024 the index is partitioned (one per year) and the parent
+                # itself has size 0: sum the partitions. pg_partition_tree() returns no rows
+                # for an ordinary index, hence the fallback to its own size.
+                size += pg.execute("SELECT coalesce((SELECT sum(pg_relation_size(relid)) FROM pg_partition_tree(%s::regclass)),"
+                                   " pg_relation_size(%s::regclass))::bigint AS b",
+                                   (f"silver.{name}", f"silver.{name}")).fetchone()["b"]
             # VACUUM updates the visibility map, without which an index-only scan
             # still has to visit the table; ANALYZE refreshes planner statistics.
             pg.execute(f"VACUUM ANALYZE {T}")

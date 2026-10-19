@@ -95,8 +95,11 @@ def build(pg, cutoff) -> dict:
 
 def sizes(pg, mdb) -> dict:
     r = pg.execute(f"""SELECT count(*) AS n_rows,
-                              pg_relation_size('{T}') AS table_b,
-                              pg_indexes_size('{T}')  AS index_b,
+                              -- summed over the partitions (migration 024); a plain table is its own tree
+                              coalesce((SELECT sum(pg_relation_size(relid)) FROM pg_partition_tree('{T}')),
+                                       pg_relation_size('{T}'))::bigint AS table_b,
+                              coalesce((SELECT sum(pg_indexes_size(relid)) FROM pg_partition_tree('{T}')),
+                                       pg_indexes_size('{T}'))::bigint  AS index_b,
                               (SELECT count(*) FROM gold.market_monthly) AS market_monthly_rows
                        FROM {T}""").fetchone()
     return {"rows": r["n_rows"], "table_mb": r["table_b"] / 2**20, "index_mb": r["index_b"] / 2**20,

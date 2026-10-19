@@ -247,3 +247,7 @@ Thumbs.db
 
 # Local IDE settings
 .idea/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/

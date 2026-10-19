@@ -48,6 +48,10 @@ def block_detail(block_id: int):
     for r in reviews.get("recent", []):
         r["review_id"] = str(r["review_id"])
     doc["block_id"] = doc.pop("_id")
+    with postgres.read() as conn:          # for the building illustration's height
+        # precomputed per building (gold.block_sale_facts, migration 025)
+        row = conn.execute("SELECT max_storey FROM gold.block_sale_facts WHERE block_id = %s", (block_id,)).fetchone()
+        doc["max_storey"] = row["max_storey"] if row else None
     return doc
 
 
@@ -65,6 +69,43 @@ def block_sales(block_id: int, months: int = Query(24, ge=1, le=120)):
                                - make_interval(months => %(months)s)
             ORDER BY sale_month DESC, resale_price DESC
         """, {"block_id": block_id, "months": months}).fetchall()
+
+
+@router.get("/blocks/{block_id}/details")
+def block_details(block_id: int):
+    """Key facts per flat type, aggregated from every recorded sale in the building:
+    floors sold, floor area, flat models, first and last sale. One GROUP BY over
+    the building's sales (found through the (block_id, sale_month) index), plus a
+    second grouping for the most common flat models. Duplicate-suspect rows from
+    the source files are left out, as in the ranking."""
+    with postgres.read() as conn:
+        rows = conn.execute("""
+            WITH s AS (
+                SELECT ft.name AS flat_type, fm.name AS flat_model, t.storey_low, t.storey_high,
+                       t.floor_area_sqm, t.sale_month
+                FROM silver.resale_transaction t
+                JOIN silver.flat_type  ft USING (flat_type_id)
+                JOIN silver.flat_model fm USING (flat_model_id)
+                WHERE t.block_id = %(block_id)s AND NOT t.is_possible_duplicate
+            ),
+            models AS (                       -- flat models, most common first
+                SELECT flat_type, array_agg(flat_model ORDER BY n DESC, flat_model) AS flat_models
+                FROM (SELECT flat_type, flat_model, count(*) AS n FROM s GROUP BY 1, 2) m
+                GROUP BY flat_type
+            )
+            SELECT s.flat_type, count(*) AS sales,
+                   min(s.sale_month) AS first_sale, max(s.sale_month) AS last_sale,
+                   min(s.storey_low) AS storey_min, max(s.storey_high) AS storey_max,
+                   min(s.floor_area_sqm) AS area_min, max(s.floor_area_sqm) AS area_max,
+                   percentile_disc(0.5) WITHIN GROUP (ORDER BY s.floor_area_sqm) AS area_typical,
+                   m.flat_models
+            FROM s JOIN models m USING (flat_type)
+            GROUP BY s.flat_type, m.flat_models
+            ORDER BY s.flat_type
+        """, {"block_id": block_id}).fetchall()
+    if not rows:
+        _profile(block_id, {"_id": 1})      # 404 if the building doesn't exist
+    return rows
 
 
 @router.get("/blocks/{block_id}/nearby")

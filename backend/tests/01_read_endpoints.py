@@ -45,6 +45,21 @@ with TestClient(app) as c:
     check("rank: every result explains itself", all("strengths" in x and "scores" in x for x in res))
     check("rank: bad input refused (budget -5 -> 422)",
           c.get("/api/search/rank", params={"flat_type": "4 ROOM", "budget_max": -5}).status_code == 422)
+    # Price range (migration 019): the minimum is applied inside rank_blocks().
+    rr = c.get("/api/search/rank", params={"flat_type": "4 ROOM", "budget_min": 500000, "budget_max": 700000,
+                                           "limit": 100}).json().get("results", [])
+    check("rank: price range respected (500k-700k)",
+          len(rr) > 0 and all(500000 <= x["median_price"] <= 700000 for x in rr), f"{len(rr)} results")
+    # All flat types (migration 020): rows are (building, flat type) pairs, each labelled.
+    ra = c.get("/api/search/rank", params={"budget_max": 20000000, "limit": 100}).json().get("results", [])
+    check("rank: no flat type = all flat types, each row labelled",
+          len({x["flat_type"] for x in ra}) > 1 and all(x.get("flat_type") for x in ra),
+          str(sorted({x.get("flat_type") for x in ra})))
+    check("rank: flat_type=ALL means the same", c.get("/api/search/rank", params={
+          "flat_type": "ALL", "budget_max": 20000000, "limit": 100}).json().get("count") == len(ra))
+    check("rank: minimum above maximum refused (400)",
+          c.get("/api/search/rank", params={"flat_type": "4 ROOM", "budget_min": 800000,
+                                           "budget_max": 500000}).status_code == 400)
 
     b = res[0].get("block_id")
     d = c.get(f"/api/blocks/{b}").json()
@@ -52,6 +67,11 @@ with TestClient(app) as c:
           d.get("block_id") == b and d.get("price_summary") and "nearest_m" in d.get("amenities", {}), str(d)[:150])
     sales = c.get(f"/api/blocks/{b}/sales", params={"months": 24}).json()
     check("building: recent sales from the Postgres view", isinstance(sales, list) and len(sales) >= 3)
+    kd = c.get(f"/api/blocks/{b}/details").json()
+    check("building: key details per flat type (storeys, area, models)",
+          isinstance(kd, list) and kd and all(x["storey_min"] <= x["storey_max"] and x["area_min"] <= x["area_typical"]
+                                              <= x["area_max"] and x["flat_models"] for x in kd), str(kd)[:150])
+    check("key details of an unknown building -> 404", c.get("/api/blocks/999999999/details").status_code == 404)
     nf = c.get("/api/blocks/-1")
     check("unknown building -> 404 in the {error, detail} shape",
           nf.status_code == 404 and nf.json().get("error") == "not_found")

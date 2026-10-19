@@ -58,7 +58,9 @@ def create(pg) -> float:
 def index_mb(pg) -> float:
     b = 0
     for name in INDEX_NAMES:
-        r = pg.execute("SELECT pg_relation_size(to_regclass(%s)) AS b", (f"silver.{name}",)).fetchone()
+        # summed over the yearly index partitions since migration 024
+        r = pg.execute("SELECT coalesce((SELECT sum(pg_relation_size(relid)) FROM pg_partition_tree(to_regclass(%s))),"
+                       " pg_relation_size(to_regclass(%s)))::bigint AS b", (f"silver.{name}", f"silver.{name}")).fetchone()
         b += r["b"] or 0
     return b / 2**20
 
