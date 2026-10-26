@@ -1,4 +1,5 @@
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import StatusBanner from './components/StatusBanner';
 import { useAuth } from './hooks/useAuth';
 import AccountPage from './pages/AccountPage';
 import BlockPage from './pages/BlockPage';
@@ -30,6 +31,7 @@ export default function App() {
           <NavLink to="/account">{user ? user.display_name : 'Log in'}</NavLink>
         </nav>
       </header>
+      <StatusBanner />
       <main className={pathname === '/' ? 'wide' : ''}>
         <Routes>
           <Route path="/" element={<SearchPage />} />

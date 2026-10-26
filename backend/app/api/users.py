@@ -101,7 +101,7 @@ def update_me(body: MeUpdate, user_id: int = Depends(current_user)):
                             "RETURNING user_id, email, display_name", (body.display_name, user_id)).fetchone()
 
 
-@router.delete("/me", status_code=204)
+@router.delete("/me", status_code=204, dependencies=[Depends(mongo.require)])
 def delete_me(user_id: int = Depends(current_user)):
     """Deleting an account spans BOTH databases. MongoDB first (all the user's
     reviews, in one transaction, keeping building summaries correct); only if that

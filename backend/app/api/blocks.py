@@ -1,5 +1,11 @@
 """Building pages and market data (api-spec section 3).
 
+If MongoDB is down, the read-model endpoints below (building page, nearby,
+trend) answer from PostgreSQL instead, which holds the data the documents were
+built from (mongo.first_available; the X-Data-Source header says which answered).
+Only reviews have no copy in PostgreSQL, so the fallback page says they are
+unavailable rather than showing zero reviews.
+
 Several endpoints accept ?engine=mongo|pg and answer the same question from
 either database, so the demo can show both side by side:
     /blocks/{id}            MongoDB read model (one document) - always MongoDB
@@ -12,7 +18,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query
+import psycopg
+from fastapi import APIRouter, HTTPException, Query, Response
+from psycopg_pool import PoolTimeout
 
 from app.db import mongo, postgres
 
@@ -37,21 +45,60 @@ def _profile(block_id: int, projection: dict | None = None) -> dict:
     return doc
 
 
+def _profile_pg(block_id: int) -> dict:
+    """The block_profiles document for ONE building, built from PostgreSQL the
+    same way scripts/etl/sync_mongo.py builds it (three indexed lookups)."""
+    with postgres.read() as conn:
+        b = conn.execute("""
+            SELECT v.block_id, v.block_no, v.street_name, v.town_name, v.lease_commence_year,
+                   ST_X(v.location::geometry) AS lng, ST_Y(v.location::geometry) AS lat,
+                   (SELECT extract(year FROM max(anchor_month))::int FROM gold.block_recent_stats) AS anchor_year
+            FROM silver.v_block_location v WHERE v.block_id = %s""", (block_id,)).fetchone()
+        if b is None:
+            raise HTTPException(404, detail=f"building {block_id} not found")
+        prices = conn.execute("""
+            SELECT ft.name AS flat_type, bs.txn_count, bs.median_price, bs.median_psm,
+                   to_char(bs.last_sale_month, 'YYYY-MM') AS last_sale_month,
+                   cp.median_premium_pct AS premium_vs_comparables_pct
+            FROM gold.block_recent_stats bs
+            JOIN silver.flat_type ft USING (flat_type_id)
+            LEFT JOIN gold.block_comparable_premium cp USING (block_id, flat_type_id)
+            WHERE bs.block_id = %s ORDER BY ft.name""", (block_id,)).fetchall()
+        nearest = conn.execute("SELECT amenity_type, distance_m FROM gold.block_amenity_nearest WHERE block_id = %s",
+                               (block_id,)).fetchall()
+    doc = {"_id": b["block_id"],
+           "address": {"block_no": b["block_no"], "street_name": b["street_name"], "town": b["town_name"]},
+           "lease_commence_year": b["lease_commence_year"],
+           "price_summary": [{k: v for k, v in p.items() if v is not None} for p in prices],
+           "amenities": {"nearest_m": {r["amenity_type"]: r["distance_m"] for r in nearest}},
+           "reviews": None}                               # reviews live only in MongoDB
+    if b["anchor_year"]:
+        doc["remaining_lease_years"] = 99 - (b["anchor_year"] - b["lease_commence_year"])
+    if b["lat"] is not None:
+        doc["location"] = {"type": "Point", "coordinates": [round(float(b["lng"]), 6), round(float(b["lat"]), 6)]}
+    return doc
+
+
 @router.get("/blocks/{block_id}")
-def block_detail(block_id: int):
+def block_detail(block_id: int, response: Response):
     """Everything about one building in ONE indexed read: the document was built
-    for exactly this page (extended reference, computed and subset patterns)."""
-    doc = _profile(block_id, {"sync": 0})
-    reviews = doc.get("reviews") or {}
-    count = reviews.get("count", 0)
-    reviews["average"] = round(reviews.get("rating_sum", 0) / count, 2) if count else None
-    for r in reviews.get("recent", []):
-        r["review_id"] = str(r["review_id"])
+    for exactly this page (extended reference, computed and subset patterns).
+    MongoDB down: the same document from PostgreSQL, with reviews = null."""
+    doc = mongo.first_available(lambda: _profile(block_id, {"sync": 0}), lambda: _profile_pg(block_id), response)
+    reviews = doc.get("reviews")
+    if reviews is not None:
+        count = reviews.get("count", 0)
+        reviews["average"] = round(reviews.get("rating_sum", 0) / count, 2) if count else None
+        for r in reviews.get("recent", []):
+            r["review_id"] = str(r["review_id"])
+    doc["reviews_available"] = reviews is not None
     doc["block_id"] = doc.pop("_id")
-    with postgres.read() as conn:          # for the building illustration's height
-        # precomputed per building (gold.block_sale_facts, migration 025)
-        row = conn.execute("SELECT max_storey FROM gold.block_sale_facts WHERE block_id = %s", (block_id,)).fetchone()
+    try:                                   # for the building illustration's height
+        with postgres.read() as conn:      # precomputed per building (gold.block_sale_facts, migration 025)
+            row = conn.execute("SELECT max_storey FROM gold.block_sale_facts WHERE block_id = %s", (block_id,)).fetchone()
         doc["max_storey"] = row["max_storey"] if row else None
+    except (psycopg.OperationalError, PoolTimeout):
+        doc["max_storey"] = None           # Postgres down: the page still works, the drawing uses a default height
     return doc
 
 
@@ -103,18 +150,18 @@ def block_details(block_id: int):
             GROUP BY s.flat_type, m.flat_models
             ORDER BY s.flat_type
         """, {"block_id": block_id}).fetchall()
-    if not rows:
-        _profile(block_id, {"_id": 1})      # 404 if the building doesn't exist
+        if not rows and conn.execute("SELECT 1 FROM silver.block WHERE block_id = %s", (block_id,)).fetchone() is None:
+            raise HTTPException(404, detail=f"building {block_id} not found")
     return rows
 
 
 @router.get("/blocks/{block_id}/nearby")
-def block_nearby(block_id: int, type: AmenityType = "mrt",
+def block_nearby(block_id: int, response: Response, type: AmenityType = "mrt",
                  radius: int = Query(800, ge=50, le=2000), engine: Engine = "mongo"):
     """Amenities of one type within `radius` metres, nearest first.
     Note: for parks, MongoDB measures to a point inside the park and PostGIS to
     its edge, so park distances legitimately differ between engines."""
-    if engine == "mongo":
+    def from_mongo():
         loc = _profile(block_id, {"location": 1}).get("location")
         if not loc:
             return []                                     # building without a verified location
@@ -124,6 +171,13 @@ def block_nearby(block_id: int, type: AmenityType = "mrt",
             {"$project": {"_id": 0, "id": "$_id", "name": 1, "distance_m": {"$round": ["$distance_m", 0]},
                           "location": 1}},
         ]))
+    if engine == "mongo":
+        return mongo.first_available(from_mongo, lambda: _nearby_pg(block_id, type, radius), response)
+    response.headers["X-Data-Source"] = "postgres"
+    return _nearby_pg(block_id, type, radius)
+
+
+def _nearby_pg(block_id: int, type: str, radius: int) -> list:
     with postgres.read() as conn:
         return conn.execute("""
             SELECT a.amenity_id AS id, a.name,
@@ -137,21 +191,32 @@ def block_nearby(block_id: int, type: AmenityType = "mrt",
 
 
 @router.get("/market/trend")
-def market_trend(town: str, flat_type: str, years: int = Query(10, ge=1, le=35), engine: Engine = "mongo"):
+def market_trend(town: str, flat_type: str, response: Response, years: int = Query(10, ge=1, le=35),
+                 engine: Engine = "mongo"):
     """Monthly median price for a town and flat type over the last `years` years."""
     town, flat_type = town.upper(), flat_type.upper()
     if engine == "mongo":
-        latest = mongo.db.market_snapshots.find_one({"town": town, "flat_type": flat_type},
-                                                    {"year": 1}, sort=[("year", -1)])
-        if latest is None:
-            return []
-        out = []
-        # Bucket pattern: one document per year, so 10 years = 10 documents.
-        for d in mongo.db.market_snapshots.find({"town": town, "flat_type": flat_type,
-                                                 "year": {"$gte": latest["year"] - years + 1}}).sort("year", 1):
-            out += [{"month": f"{d['year']}-{m['month']:02d}", "txn_count": m["txn_count"],
-                     "median_price": m["median_price"]} for m in sorted(d["months"], key=lambda m: m["month"])]
-        return out
+        return mongo.first_available(lambda: _trend_mongo(town, flat_type, years),
+                                     lambda: _trend_pg(town, flat_type, years), response)
+    response.headers["X-Data-Source"] = "postgres"
+    return _trend_pg(town, flat_type, years)
+
+
+def _trend_mongo(town: str, flat_type: str, years: int) -> list:
+    latest = mongo.db.market_snapshots.find_one({"town": town, "flat_type": flat_type},
+                                                {"year": 1}, sort=[("year", -1)])
+    if latest is None:
+        return []
+    out = []
+    # Bucket pattern: one document per year, so 10 years = 10 documents.
+    for d in mongo.db.market_snapshots.find({"town": town, "flat_type": flat_type,
+                                             "year": {"$gte": latest["year"] - years + 1}}).sort("year", 1):
+        out += [{"month": f"{d['year']}-{m['month']:02d}", "txn_count": m["txn_count"],
+                 "median_price": m["median_price"]} for m in sorted(d["months"], key=lambda m: m["month"])]
+    return out
+
+
+def _trend_pg(town: str, flat_type: str, years: int) -> list:
     with postgres.read() as conn:
         return conn.execute("""
             SELECT to_char(m.sale_month, 'YYYY-MM') AS month, m.txn_count, m.median_price

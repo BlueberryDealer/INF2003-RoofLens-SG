@@ -24,12 +24,26 @@ from psycopg_pool import ConnectionPool
 
 from app.config import settings
 
+# When Postgres is down or restarts (tests/05_resilience.py):
+#   timeout=3          a request waits at most 3 s for a connection, then gets HTTP 503
+#                      (errors.py), instead of psycopg_pool's default 30 s hang;
+#   connect_timeout=3  the same bound on opening a new connection;
+#   check=...          before lending a connection, ping it (one empty round trip).
+#                      After a restart every pooled connection is dead; without the
+#                      check the first request on each would fail. With it, dead
+#                      ones are replaced and the API recovers on its own.
+#   reconnect_timeout  the pool keeps trying to reconnect in the background, with
+#                      exponential backoff, for up to 5 minutes per attempt.
 pool = ConnectionPool(
     conninfo=(f"host={settings.pg_host} port={settings.pg_port} dbname={settings.pg_db} "
-              f"user={settings.pg_user} password={settings.pg_password} application_name=rooflens-api"),
+              f"user={settings.pg_user} password={settings.pg_password} application_name=rooflens-api "
+              f"connect_timeout=3"),
     min_size=1,
     max_size=10,                     # below the role's CONNECTION LIMIT 20 (migration 018)
     kwargs={"row_factory": dict_row, "autocommit": True},
+    timeout=3.0,
+    check=ConnectionPool.check_connection,
+    reconnect_timeout=300.0,
     open=False,                      # opened in main.py when the app starts
 )
 

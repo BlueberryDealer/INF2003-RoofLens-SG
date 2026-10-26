@@ -81,12 +81,14 @@ def rank(
     latency_ms = (time.perf_counter() - t0) * 1000
 
     # Logged AFTER the response is sent (BackgroundTasks), so logging never slows
-    # down or breaks the search. Goes to MongoDB's time-series collection.
-    background.add_task(
-        analytics.log_search, mongo.db, session_id=x_session_id or str(uuid.uuid4()), user_id=user_id,
-        source="form", results_count=len(rows), latency_ms=latency_ms,
-        filters={**{k: v for k, v in params.items() if k not in ("limit",) and v is not None},
-                 "flat_type": params["flat_type"] or "ALL"})
+    # down or breaks the search. Goes to MongoDB's time-series collection; skipped
+    # while MongoDB is known to be down (app/db/mongo.py circuit breaker).
+    if mongo.available():
+        background.add_task(
+            analytics.log_search, mongo.db, session_id=x_session_id or str(uuid.uuid4()), user_id=user_id,
+            source="form", results_count=len(rows), latency_ms=latency_ms, on_unreachable=mongo.mark_down,
+            filters={**{k: v for k, v in params.items() if k not in ("limit",) and v is not None},
+                     "flat_type": params["flat_type"] or "ALL"})
     return {"params": params, "count": len(rows), "results": rows}
 
 

@@ -405,3 +405,8 @@ table.data td { border-bottom: 1px solid var(--line); padding: var(--s2); }
 .chart-tip { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--s2) var(--s3);
              box-shadow: var(--shadow); font-size: 0.9rem; }
 @media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Outage banner (components/StatusBanner.jsx) */
+.status-banner { display: flex; gap: var(--s3); align-items: center; justify-content: center; flex-wrap: wrap;
+  padding: var(--s2) var(--s3); background: #fff4db; border-bottom: 1px solid #f0d58c; color: #5c4400; font-size: 0.95rem; }
+.status-banner .link { color: inherit; text-decoration: underline; }

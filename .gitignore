@@ -251,3 +251,10 @@ Thumbs.db
 # Frontend
 frontend/node_modules/
 frontend/dist/
+
+# Database backups (scripts/admin/backup.py writes them OUTSIDE the repo, to
+# ~/rooflens-backups by default; these patterns are a second safety net)
+*.dump
+*.archive
+/backups/
+/rooflens-backups/

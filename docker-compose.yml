@@ -22,7 +22,21 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
+      - pg_backups:/backups
       - ./database/postgres/migrations:/docker-entrypoint-initdb.d:ro
+    # WAL archiving, for point-in-time recovery (scripts/admin/pitr_drill.py):
+    # every completed 16 MB write-ahead-log segment is copied to the backups
+    # volume. archive_timeout forces a new segment at least once a minute, so a
+    # restore can lose at most ~60 s of commits (the recovery point objective).
+    # The archive volume is created owned by root, hence the chown before start.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        mkdir -p /backups/wal /backups/base && chown -R postgres:postgres /backups
+        exec docker-entrypoint.sh postgres \
+          -c wal_level=replica -c archive_mode=on -c archive_timeout=60 \
+          -c "archive_command=test ! -f /backups/wal/%f && cp %p /backups/wal/%f"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -75,3 +89,5 @@ services:
 volumes:
   pg_data:
   mongo_data:
+  pg_backups:                 # WAL archive + base backups (fixed name: the drill scripts use it)
+    name: rooflens_pg_backups

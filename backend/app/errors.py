@@ -16,7 +16,10 @@ import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError, WriteError
+from psycopg_pool import PoolTimeout
+from pymongo.errors import ConnectionFailure, DuplicateKeyError, OperationFailure, PyMongoError, WriteError
+
+from app.db import mongo
 
 from app.services.reviews import ReviewError
 
@@ -36,8 +39,21 @@ PG_CODES = {
 }
 
 
-def _body(status: int, code: str, detail: str) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"error": code, "detail": detail})
+def _body(status: int, code: str, detail: str, headers: dict | None = None) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": code, "detail": detail}, headers=headers)
+
+
+# A database that cannot be reached is not a bug and not the user's fault: 503 with
+# Retry-After, so the frontend can say "try again shortly". Postgres reports it as
+# a connection_exception (SQLSTATE class 08), an admin/crash shutdown (57P01-03),
+# a broken socket (no SQLSTATE at all), or the pool giving up after 3 s.
+PG_UNAVAILABLE = {"57P01", "57P02", "57P03"}     # admin_shutdown, crash_shutdown, cannot_connect_now
+RETRY = {"Retry-After": "5"}
+
+
+def _pg_unreachable(e: psycopg.OperationalError) -> bool:
+    return isinstance(e, PoolTimeout) or e.sqlstate is None or e.sqlstate.startswith("08") \
+        or e.sqlstate in PG_UNAVAILABLE
 
 
 HTTP_CODES = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found",
@@ -54,6 +70,13 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(ReviewError)
     async def review_error(_: Request, e: ReviewError):
         return _body(e.status, e.code, e.detail)
+
+    @app.exception_handler(psycopg.OperationalError)      # the most specific handler wins
+    async def postgres_down(r: Request, e: psycopg.OperationalError):
+        if _pg_unreachable(e):
+            log.warning("postgres unavailable: %s", type(e).__name__)
+            return _body(503, "database_unavailable", "PostgreSQL is not reachable", RETRY)
+        return await postgres_error(r, e)                 # e.g. 57014 statement timeout
 
     @app.exception_handler(psycopg.Error)
     async def postgres_error(_: Request, e: psycopg.Error):
@@ -96,5 +119,8 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(PyMongoError)
     async def mongo_down(_: Request, e: PyMongoError):
-        log.exception("mongo unavailable")
-        return _body(503, "database_unavailable", "MongoDB is not reachable")
+        if isinstance(e, ConnectionFailure):
+            mongo.mark_down(e)                            # later requests skip the 3 s wait
+        else:
+            log.exception("mongo error")
+        return _body(503, "database_unavailable", "MongoDB is not reachable", RETRY)

@@ -35,7 +35,8 @@ export default function BlockPage() {
           <p className="facts">
             <span>Lease from {b.lease_commence_year}</span>
             {b.remaining_lease_years != null && <span>{b.remaining_lease_years} years left</span>}
-            <span>{b.reviews?.count ? `${b.reviews.average.toFixed(1)} of 5 from ${b.reviews.count} reviews` : 'No reviews yet'}</span>
+            <span>{b.reviews_available === false ? 'Reviews unavailable right now'
+              : b.reviews?.count ? `${b.reviews.average.toFixed(1)} of 5 from ${b.reviews.count} reviews` : 'No reviews yet'}</span>
           </p>
           <ul className="amenity-chips" aria-label="Nearest amenities">
             {[['mrt', 'MRT'], ['school', 'Primary school'], ['hawker', 'Hawker centre'], ['park', 'Park']].map(([k, label]) => (
@@ -61,7 +62,15 @@ export default function BlockPage() {
 
       <Trend town={b.address.town} flatTypes={flatTypes} initial={focusType} />
       <Sales blockId={b.block_id} />
-      <Reviews blockId={b.block_id} onChange={block.reload} />
+      {b.reviews_available === false ? (
+        // MongoDB is down and this page came from PostgreSQL, which has no reviews.
+        <section className="panel reviews">
+          <h2>Residents’ reviews</h2>
+          <p className="hint">Reviews are temporarily unavailable. Everything else on this page is up to date.</p>
+        </section>
+      ) : (
+        <Reviews blockId={b.block_id} onChange={block.reload} />
+      )}
     </article>
   );
 }
