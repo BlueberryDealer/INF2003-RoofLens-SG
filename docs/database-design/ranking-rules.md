@@ -32,7 +32,7 @@ the remaining candidates.
 | Factor | Measured as | Better when | Source |
 |---|---|---|---|
 | Affordability | Building's median premium vs **comparable sales** (see below) | lower | `gold.block_comparable_premium` |
-| Commute | Public-transport minutes to the chosen employment hub | lower | `silver.block_hub_commute` |
+| Commute | Estimated minutes by MRT to the chosen employment hub (migration 028) | lower | `silver.block_hub_commute` |
 | MRT, schools, food, green | Walking distance to the nearest MRT / school / hawker centre / park | lower | `gold.block_amenity_nearest` |
 | Remaining lease | 99 − years since lease start | higher | `silver.block` |
 

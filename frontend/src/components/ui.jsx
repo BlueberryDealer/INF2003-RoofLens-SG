@@ -62,15 +62,16 @@ export const FACTORS = [
   ['commute', 'Commute', 'commute'],
 ];
 export const FACTOR_LABEL = Object.fromEntries(FACTORS.map(([, label, db]) => [db, label]));
-// Factors shown to users. Commute stays hidden until travel-time data is loaded.
-export const SHOWN = FACTORS.filter(([key]) => key !== 'commute');
+// Commute is scored only when the buyer picks a workplace, so its bar is shown only then.
+const WITHOUT_COMMUTE = FACTORS.filter(([key]) => key !== 'commute');
 
 // One thin bar per factor; 50 is neutral (marked), missing data is shown hatched.
-export function ScoreBars({ scores, missing = [] }) {
+export function ScoreBars({ scores, missing = [], commute = false }) {
   const gaps = new Set(missing);
+  const shown = commute ? FACTORS : WITHOUT_COMMUTE;
   return (
     <dl className="scores">
-      {SHOWN.map(([key, label, db]) => {
+      {shown.map(([key, label, db]) => {
         const gap = gaps.has(db);
         const v = scores?.[key];
         return (

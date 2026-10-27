@@ -106,7 +106,7 @@ Wait until both containers show **healthy** (about 30 seconds). Run
 On the first start, Docker does the following automatically:
 
 - creates PostgreSQL and runs every file in `database/postgres/migrations/` in
-  order (001 to 027): schemas, tables, constraints, indexes, views, procedures,
+  order (001 to 028): schemas, tables, constraints, indexes, views, procedures,
   roles and row-level security;
 - creates MongoDB as a one-node replica set (needed for transactions) and runs
   `database/mongodb/setup/01_collections.js`: collections, validators and indexes.
@@ -200,8 +200,12 @@ python scripts/etl/load_bronze_reference.py mrt_exit data/raw/amenities/LTAMRTSt
 python scripts/etl/load_bronze_reference.py park     data/raw/amenities/NParksParks.geojson
 python scripts/etl/load_bronze_reference.py school   data/raw/amenities/GeneralInformationOfSchools.csv
 python scripts/etl/load_bronze_reference.py school_geocode data/processed/geocoded_schools.csv
-docker exec rooflens-postgres psql -U rooflens -d rooflens -c "CALL silver.load_amenities();" -c "CALL gold.refresh_amenity_nearest();"
+docker exec rooflens-postgres psql -U rooflens -d rooflens -c "CALL silver.load_amenities();" -c "CALL gold.refresh_amenity_nearest();" -c "CALL silver.load_hub_commute();"
 ```
+
+The last call estimates each building's commute by MRT to six workplace hubs
+(Raffles Place, one-north, Jurong East, Changi Business Park, Paya Lebar,
+Woodlands), for the "Commute to" filter.
 
 If your files have other names, use those names.
 
@@ -292,7 +296,7 @@ Open **http://localhost:5173**.
 
 | Page | What you can do |
 |---|---|
-| **Search** (`/`) | Set a budget, flat type, towns and what matters to you (price, lease, MRT, schools, hawker centres, parks). You get a ranked list of buildings, each with the reasons for its score, on a list and a map. |
+| **Search** (`/`) | Set a budget, flat type, towns, a workplace to commute to, and what matters to you (price, lease, MRT, schools, hawker centres, parks). You get a ranked list of buildings, each with the reasons for its score, on a list and a map. With a workplace chosen, each result shows its estimated commute by MRT. |
 | **Building** (click a result) | Prices by flat type, 10-year price trend, recent sales, nearby amenities on a map, flats for sale, resident reviews. Logged in, you can watch the building, book a viewing, make an offer or write a review. |
 | **Watchlist** | Buildings you watch, each with a target price and an alert when the building's recent median price reaches it. Saved searches can be run again. |
 | **Viewings & offers** | As a buyer: your viewings and offers. As a seller: viewings and offers on your listings. Accept or reject them. |
@@ -302,7 +306,8 @@ Open **http://localhost:5173**.
 **A short demo route** (about 5 minutes):
 
 1. On Search, choose 4 ROOM and a budget of $650,000, then pick a few towns and run
-   the search.
+   the search. Then set "Commute to" to Raffles Place and search again: buildings
+   with shorter trips move up.
 2. Open the top building. Look at the trend, the amenities map and the flats for
    sale.
 3. Log in as `demo-buyer@demo.rooflens`. Book a viewing, then make an offer.
@@ -460,6 +465,7 @@ The performance experiments in the report have their own instructions in
 | `... is not set in .env` | A setting is missing. Compare `.env` with `.env.example`. |
 | Search returns nothing, or a building page is empty | A loading step was skipped. Run section 5 again in order (every step is safe to repeat). |
 | The website shows "can't reach the server" | The API is not running. Start it (section 7, terminal 1). |
+| `load_hub_commute: no MRT exits found` | The amenities are not loaded yet. Run section 5.4 from the start. |
 | `backup.py` refuses `BACKUP_DIR` | It points inside the repository. Choose a folder outside it. |
 
 **Stop** (data is kept):

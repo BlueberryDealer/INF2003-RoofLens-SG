@@ -1,7 +1,7 @@
 # RoofLens SG
 
 A decision-support platform for HDB resale buyers in Singapore. It ranks buildings
-by budget and priorities and explains each score. It shows price trends, nearby
+by budget, priorities and commute to a chosen workplace, and explains each score. It shows price trends, nearby
 amenities, flats for sale and resident reviews, and lets buyers book viewings and
 make offers.
 
@@ -51,7 +51,7 @@ layers.
 
 | Path | Contents |
 |---|---|
-| `database/postgres/migrations/` | the PostgreSQL schema, 001 to 027 (run automatically on first start) |
+| `database/postgres/migrations/` | the PostgreSQL schema, 001 to 028 (run automatically on first start) |
 | `database/postgres/tests/`, `database/mongodb/tests/` | constraint, privilege and row-level security tests |
 | `database/postgres/analysis/` | data profiling queries (evidence in `docs/database-design/evidence/`) |
 | `database/mongodb/setup/` | MongoDB collections, validators and indexes |

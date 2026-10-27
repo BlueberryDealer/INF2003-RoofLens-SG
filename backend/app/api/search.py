@@ -37,7 +37,8 @@ def rank(
     budget_min: float = Query(0, ge=0, examples=[400000], description="lowest median price; 0 = no minimum"),
     min_lease: int = Query(0, ge=0, le=99, description="minimum remaining lease in years"),
     towns: str | None = Query(None, description="comma-separated, e.g. TAMPINES,BEDOK"),
-    hub_id: int | None = Query(None, description="commute factor: not implemented yet, reported under 'missing'"),
+    hub_id: int | None = Query(None, ge=1, description="workplace (GET /api/hubs); ranks by estimated commute there. "
+                                                    "Without it the commute factor is off (weight 0)"),
     w_affordability: float = weight(), w_commute: float = weight(), w_mrt: float = weight(),
     w_schools: float = weight(), w_food: float = weight(), w_green: float = weight(), w_lease: float = weight(),
     limit: int = Query(20, ge=1, le=100),
@@ -47,6 +48,10 @@ def rank(
     if budget_min > budget_max:
         raise HTTPException(status_code=400, detail="budget_min cannot be more than budget_max")
     town_list = [t.strip().upper() for t in towns.split(",") if t.strip()] if towns else None
+    # Commute needs a destination: with no hub the factor is switched off rather
+    # than scored as "missing" for every building.
+    if hub_id is None:
+        w_commute = 0
     # No flat type (or "ALL") = every flat type: rank_blocks() then ranks
     # (building, flat type) pairs, and each row says which flat type it is.
     ft = flat_type.strip().upper() if flat_type and flat_type.strip() else None
@@ -57,6 +62,9 @@ def rank(
               "limit": limit}
     t0 = time.perf_counter()
     with postgres.read() as conn:
+        if hub_id is not None and not conn.execute(
+                "SELECT 1 FROM silver.employment_hub WHERE hub_id = %s", (hub_id,)).fetchone():
+            raise HTTPException(status_code=400, detail=f"unknown hub_id {hub_id} (see GET /api/hubs)")
         # Each parameter is cast to the type rank_blocks() declares. psycopg sends a
         # Python float as double precision and a small int as smallint, and Postgres
         # picks a function only on an exact type match (it will not silently turn
@@ -116,4 +124,5 @@ def flat_types():
 @router.get("/hubs")
 def hubs():
     with postgres.read() as conn:
-        return conn.execute("SELECT hub_id, name FROM silver.employment_hub ORDER BY name").fetchall()
+        # Commute times are estimates by MRT (migration 028); station_name says which station anchors the hub.
+        return conn.execute("SELECT hub_id, name, station_name FROM silver.employment_hub ORDER BY hub_id").fetchall()

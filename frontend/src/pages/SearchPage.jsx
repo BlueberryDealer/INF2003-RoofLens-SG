@@ -23,8 +23,8 @@ const PRIORITIES = [
   ['w_lease', 'More lease left'],
 ];
 const SHORT = { w_affordability: 'value', w_mrt: 'MRT', w_schools: 'schools', w_food: 'hawker food', w_green: 'parks', w_lease: 'lease' };
-// "Clear all" returns here: every filter open. flat_type '' = all flat types.
-const DEFAULTS = { flat_type: '', budget_min: 0, budget_max: NO_MAX, min_lease: 0, towns: [], priorities: [] };
+// "Clear all" returns here: every filter open. flat_type '' = all flat types; hub_id '' = no workplace.
+const DEFAULTS = { flat_type: '', budget_min: 0, budget_max: NO_MAX, min_lease: 0, towns: [], priorities: [], hub_id: '' };
 
 // Search criteria live in the URL, so saved searches and shared links reopen the same results.
 function fromUrl(sp) {
@@ -35,6 +35,7 @@ function fromUrl(sp) {
     min_lease: Number(sp.get('min_lease') || 0),
     towns: sp.get('towns') ? sp.get('towns').split(',') : [],
     priorities: PRIORITIES.map(([k]) => k).filter((k) => Number(sp.get(k) || 1) >= 3),
+    hub_id: sp.get('hub_id') || '',
   };
 }
 
@@ -44,6 +45,9 @@ function toQuery(c) {
   if (c.budget_min) q.budget_min = c.budget_min;
   if (c.towns.length) q.towns = c.towns.join(',');
   PRIORITIES.forEach(([k]) => { q[k] = c.priorities.includes(k) ? 3 : 1; });
+  // Choosing a workplace makes commute a priority (weight 3, like a ticked item);
+  // without one the factor is off.
+  if (c.hub_id) { q.hub_id = c.hub_id; q.w_commute = 3; } else { q.w_commute = 0; }
   return q;
 }
 
@@ -55,8 +59,10 @@ export default function SearchPage() {
 
   const towns = useApi('/api/towns');
   const flatTypes = useApi('/api/flat-types');
+  const hubs = useApi('/api/hubs');
+  const hubName = (id) => (hubs.data || []).find((h) => String(h.hub_id) === String(id))?.name;
   const query = useMemo(() => toQuery(applied), [applied]);
-  const results = useApi('/api/search/rank', { ...query, w_commute: 0, limit: 30 });
+  const results = useApi('/api/search/rank', { ...query, limit: 30 });
 
   const [sort, setSort] = useState('match');
   const [active, setActive] = useState(null);
@@ -162,6 +168,27 @@ export default function SearchPage() {
           )}
         </FilterDropdown>
 
+        <FilterDropdown label="Commute to" summary={form.hub_id ? hubName(form.hub_id) || 'Workplace' : 'Anywhere'}>
+          {(close) => (
+            <>
+              <div className="option-list" role="listbox" aria-label="Workplace">
+                <button type="button" role="option" aria-selected={!form.hub_id}
+                        className={!form.hub_id ? 'on' : ''} onClick={() => { update({ hub_id: '' }); close(); }}>
+                  No workplace
+                </button>
+                {(hubs.data || []).map((h) => (
+                  <button key={h.hub_id} type="button" role="option" aria-selected={String(form.hub_id) === String(h.hub_id)}
+                          className={String(form.hub_id) === String(h.hub_id) ? 'on' : ''}
+                          onClick={() => { update({ hub_id: String(h.hub_id) }); close(); }}>
+                    {h.name}
+                  </button>
+                ))}
+              </div>
+              <p className="panel-hint">Blocks with a shorter trip there rank higher. Times are estimates for a typical MRT journey.</p>
+            </>
+          )}
+        </FilterDropdown>
+
         <FilterDropdown label="What matters most" summary={prioritySummary}>
           <p className="panel-hint">Tick what matters most. Ticked items count three times as much in the ranking.</p>
           {PRIORITIES.map(([k, label]) => (
@@ -202,7 +229,7 @@ export default function SearchPage() {
           )}
           <ol className="ranked">
             {sorted.map((r) => (
-              <ResultCard key={rowKey(r)} r={r} active={active === rowKey(r)} onHover={setActive} />
+              <ResultCard key={rowKey(r)} r={r} hub={hubName(applied.hub_id)} active={active === rowKey(r)} onHover={setActive} />
             ))}
           </ol>
         </section>
@@ -218,7 +245,7 @@ export default function SearchPage() {
 // "MRT access" -> "MRT", "schools nearby" -> "primary schools"
 const phrase = (f) => { const l = FACTOR_LABEL[f] || f; return l === 'MRT' ? l : l.toLowerCase(); };
 
-function ResultCard({ r, active, onHover }) {
+function ResultCard({ r, hub, active, onHover }) {
   const [blockNo, ...street] = r.address.split(' ');
   const premium = r.premium_pct;
   return (
@@ -240,6 +267,7 @@ function ResultCard({ r, active, onHover }) {
                   {Math.abs(premium).toFixed(1)}% {premium < 0 ? 'below' : 'above'} similar flats
                 </span>
               ))}
+            {r.commute_min != null && hub && <span className="tag">About {r.commute_min} min to {hub} by MRT</span>}
             <span className="tag">{r.remaining_lease} years lease left</span>
             <span className="tag">{r.txn_count} sales in 2 years</span>
           </p>
@@ -254,7 +282,7 @@ function ResultCard({ r, active, onHover }) {
       </Link>
       <details className="breakdown">
         <summary>How this score is made up</summary>
-        <ScoreBars scores={r.scores} missing={r.missing} />
+        <ScoreBars scores={r.scores} missing={r.missing} commute={!!hub} />
       </details>
     </li>
   );

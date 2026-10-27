@@ -93,6 +93,28 @@ with TestClient(app) as c:
 
     check("JevAI placeholder -> 501", c.post("/api/search/nl").status_code == 501)
 
+    # Commute (migration 028): estimated minutes to a workplace hub.
+    hubs = c.get("/api/hubs").json()
+    check("hubs: six workplaces, each anchored to an MRT station",
+          len(hubs) == 6 and all(x["station_name"] for x in hubs), str(hubs)[:150])
+    if hubs:
+        hub = hubs[0]["hub_id"]
+        rc = c.get("/api/search/rank", params={"flat_type": "4 ROOM", "budget_max": 650000, "hub_id": hub,
+                                               "w_commute": 3, "limit": 20}).json()["results"]
+        mins = [r["commute_min"] for r in rc]
+        # Buildings OneMap could not geocode (~1.5%) have no location, hence no estimate.
+        check("rank with a hub: results have an estimated commute (0-300 min)",
+              rc and sum(m is not None for m in mins) >= len(mins) - 2
+              and all(0 < m <= 300 for m in mins if m is not None), str(mins[:10]))
+        check("rank with a hub: commute is 'missing' only where there is no estimate",
+              all(("commute" in (r["missing"] or [])) == (r["commute_min"] is None) for r in rc))
+        r0 = c.get("/api/search/rank", params={"flat_type": "4 ROOM", "budget_max": 650000, "limit": 5}).json()
+        check("rank without a hub: commute switched off (weight 0, no minutes, not 'missing')",
+              r0["params"]["w_commute"] == 0 and all(r["commute_min"] is None and "commute" not in (r["missing"] or [])
+                                                     for r in r0["results"]))
+    check("rank with an unknown hub -> 400",
+          c.get("/api/search/rank", params={"budget_max": 650000, "hub_id": 999}).status_code == 400)
+
     # The search above was logged to MongoDB in the background. Checked INSIDE the
     # `with` block: leaving it shuts the app down, which closes the MongoDB client.
     from app.db import mongo
