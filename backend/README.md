@@ -1,8 +1,9 @@
 # RoofLens SG API (FastAPI)
 
 Thin layer over the databases: the ranking, validation, privileges and
-row-level security all live in PostgreSQL and MongoDB. Contract:
-`docs/api/api-spec.md`.
+row-level security all live in PostgreSQL and MongoDB. Every endpoint, with
+its parameters and responses, is listed at http://localhost:8000/docs while the
+API runs.
 
 ## Run
 

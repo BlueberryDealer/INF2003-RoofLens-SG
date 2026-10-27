@@ -1,4 +1,4 @@
-"""Building pages and market data (api-spec section 3).
+"""Building pages and market data.
 
 If MongoDB is down, the read-model endpoints below (building page, nearby,
 trend) answer from PostgreSQL instead, which holds the data the documents were

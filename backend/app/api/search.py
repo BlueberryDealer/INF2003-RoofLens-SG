@@ -1,4 +1,4 @@
-"""Search and ranking (api-spec section 2).
+"""Search and ranking.
 
 The ranking itself is ONE SQL function call, gold.rank_blocks(): window
 functions turn each factor into a 0-100 score, comparable sales give the

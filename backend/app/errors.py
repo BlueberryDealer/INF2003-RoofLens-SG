@@ -1,4 +1,4 @@
-"""Turn database refusals into HTTP answers (api-spec section 7).
+"""Turn database refusals into HTTP answers.
 
 The databases enforce the rules (constraints, validators, unique indexes,
 privileges); the API does not re-check them in Python. When the database says

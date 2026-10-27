@@ -1,11 +1,9 @@
-"""Accounts, watchlist and saved searches: CRUD on Postgres' `app` schema (api-spec section 4).
+"""Accounts, watchlist and saved searches: CRUD on Postgres' `app` schema.
 
 Everything a logged-in user touches runs inside postgres.as_user(user_id), so
 Postgres' row-level security (migration 018) decides which rows exist for this
 request. The queries below still say WHERE user_id = ... where it reads clearly,
 but they would be safe without it: that is the point of doing it in the database.
-
-What each endpoint demonstrates is listed in docs/api/api-spec.md, section 8.
 """
 
 from __future__ import annotations

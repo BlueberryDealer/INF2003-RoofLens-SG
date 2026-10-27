@@ -1,4 +1,4 @@
-"""Reviews and analytics: MongoDB (api-spec sections 5 and 6).
+"""Reviews and analytics: MongoDB.
 
 The endpoints are thin: app/services/reviews.py does each write as one
 multi-document transaction, app/services/analytics.py runs the pipelines.

@@ -155,7 +155,8 @@ Part A.
 
 ## B1. Precomputation, not the document model, explains the speed
 
-First comparison (before indexes), `block_detail` and `trend_10y` with three variants each:
+First comparison (before indexes), `block_detail` and `trend_10y` with three variants each
+(`20261015-143346_Mac_summary.md` for block_detail, `20261015-144342_Mac_summary.md` for trend_10y):
 
 | Workload | pg_silver (live) | pg_gold (precomputed SQL) | MongoDB |
 |---|---|---|---|
@@ -166,7 +167,7 @@ Live vs precomputed differs ~100×; precomputed Postgres vs MongoDB differs ~30%
 With only two variants (live SQL vs MongoDB) this would have looked like
 "MongoDB is 100× faster", which is a different, wrong conclusion.
 
-## B2. Index experiment (`*_index_experiment.md`)
+## B2. Index experiment (`20261015-144911_Mac_index_experiment.md`)
 
 | Step | Index size | block_detail | trend_10y | Plan |
 |---|---|---|---|---|
@@ -180,7 +181,7 @@ With only two variants (live SQL vs MongoDB) this would have looked like
 - Step 3: the covering index answers from the index alone. Needs VACUUM
   (visibility map), otherwise the table is still visited.
 
-## B3. Write cost (`*_write_cost.md`)
+## B3. Write cost (`20261015-145831_Mac_write_cost.md`)
 
 Full reload of 988,657 rows, 3 rounds:
 
@@ -194,7 +195,7 @@ Row-by-row maintenance splits B-tree pages (rows arrive out of key order), givin
 24% larger index; one sorted build packs pages full. Migration 017 adopts
 drop → load → rebuild inside `silver.load_resale()`.
 
-## B4. With indexes, same machine (`*_summary.md`, after `--keep 3`)
+## B4. With indexes, same machine (`20261015-144941_Mac_summary.md`, after `--keep 3`)
 
 | Workload | pg_silver | pg_gold | MongoDB |
 |---|---|---|---|
@@ -207,7 +208,7 @@ drop → load → rebuild inside `silver.load_resale()`.
   SQL and MongoDB.
 - Aggregation: precomputation still wins ~10×, in either database.
 
-## B5. Scale experiment (`*_scale.md`, second run, after the query fix below)
+## B5. Scale experiment (`20261015-162707_Mac_scale.md`, second run, after the query fix below)
 
 Pages = 8 KB pages touched (from EXPLAIN ANALYZE BUFFERS).
 
@@ -236,7 +237,7 @@ Pages = 8 KB pages touched (from EXPLAIN ANALYZE BUFFERS).
 
 ## B6. A non-sargable predicate, found by the scale experiment
 
-The first scale run showed the indexed trend query growing (3.3 → 4.6 → 7.0 ms)
+The first scale run (`20261015-161958_Mac_scale.md`) showed the indexed trend query growing (3.3 → 4.6 → 7.0 ms)
 after its answer had stopped growing. Cause: the filter
 `extract(year FROM sale_month) >= …` is a function of the column, which no B-tree
 on `sale_month` can search, so every year of history was read and discarded.
@@ -289,7 +290,7 @@ Correct = one winner; clean = every client got a real answer, no errors.
   client pass the check before anyone writes.
 - The `EXCLUDE` constraint never allowed a double booking, but it inserts and
   THEN checks, so same-slot buyers wait on each other's uncommitted rows and
-  deadlock (confirmed in two separate runs; not seen on the Linux dev VM, so it
+  deadlock (confirmed in two separate runs, the other being `20261019-002502_Mac_concurrency.md`; not seen on the Linux dev VM, so it
   depends on timing). Correct is not the same as clean.
 - Locking the whole listing is correct and clean but serialises every booking
   of the listing: 19x fewer bookings/s than the slot lock when nobody conflicts.
@@ -570,3 +571,60 @@ Two bugs the tests found, both fixed before release:
 - **Partitioning's real benefit.** B9 found partitioning is not a speed feature
   at our size. This is what it is for: a year is a unit that can be replaced,
   detached or archived as one object, without touching the other 37.
+
+## B14. Design evidence for the report (`benchmarks/report_evidence.py`, Mac, full data)
+
+`20261026-211300_Mac_report_evidence.md` (sections A-E) and
+`20261026-211732_Mac_report_evidence.md` (D and F re-run with the internal
+fan-out and a 1M-row join). Plans included in the files.
+
+**A. Functional dependencies on all 988,657 raw rows.** street -> town: 0 streets
+in two towns (so the town is stored once per street). (street, block) does NOT
+determine the lease start: 3 addresses have two (rebuilt blocks), so a building's
+key is (street, block, lease year). Flat model and flat type are independent
+(10 models occur with several types, 5 types with several models). The published
+remaining lease equals 99 - (sale year - lease year) on every row but 1, so it is
+derived and not stored. Every silver/app table's candidate keys are listed; each
+non-key attribute depends on a whole key and nothing else (BCNF).
+
+**B. Redundant links.** Of 25 foreign keys, only two have another path to the same
+table: offer.buyer_id and viewing.buyer_id -> app_user, besides offer/viewing ->
+listing -> seller. They reach different people (buyer vs seller): different facts,
+not redundancy.
+
+**C. Showcase queries (EXPLAIN ANALYZE).** ranking `gold.rank_blocks()` 48 ms
+(window functions, PostGIS index scans, memoize); comparable sales 22.5 s for
+49,172 sales (self-join on ranges + per-sale median; hence precomputed in gold);
+OLAP cube 7.0 s for 6,909 cells (12 grouping sets in one pass, parallel scan).
+
+**D. B+-trees (pageinspect).** One index on all 988,657 sales: height 3, 2,714
+pages, internal fan-out 284, 364 keys per leaf (root fan-out only 10: it needs
+just as many entries as there are internal pages). 3 levels hold up to
+284 x 284 x 364 = ~29 million keys, so a lookup reads 3 index pages up to ~29M
+sales. A yearly partition's index (25,084 rows) has height 2, but there are 38 of
+them: a query without a date filter descends 38 trees (~76 pages) instead of one
+(3 pages). That is the mechanism behind B9's per-building slowdown.
+
+**E. Hash index vs B+-tree, same 988,657 keys.**
+
+| | B+-tree | hash |
+|---|---|---|
+| build | 0.26 s | 0.69 s |
+| size | 22.2 MB | 33.6 MB |
+| equality lookup (median, round trip) | 119 µs | 119 µs |
+| range BETWEEN x AND x+1000 | 0.13 ms (index-only scan) | 83.85 ms (parallel seq scan) |
+| ORDER BY ... LIMIT 10 | 0.02 ms | 91.63 ms |
+
+Equal on `=`, never better, bigger and slower to build, useless for ranges and
+ordering: so no hash indexes in the project.
+
+**F. Join algorithms (JIT off for the forced plans).**
+
+| query | planner's choice | hash join | merge join | nested loop |
+|---|---|---|---|---|
+| all ~1M sales by town | **hash, 246.5 ms** | 249.0 | 276.5 | 381.1 |
+| one street's sales (filter not on the join key) | **nested loop, 9.0 ms** | 81.4 | 201.7 | 9.2 |
+
+The cost-based planner picked the fastest method both times: hash join when every
+row must be joined (each input read once), nested loop with index lookups when one
+side is small (9x faster than hash, 22x faster than merge, which must sort).
