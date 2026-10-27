@@ -3,8 +3,9 @@
 //
 // Runs automatically the first time a FRESH mongo volume starts
 // (mounted into /docker-entrypoint-initdb.d). On an existing volume, run it by hand:
-//   docker exec rooflens-mongodb mongosh -u rooflens -p change_me --authenticationDatabase admin \
-//       rooflens --quiet --file /docker-entrypoint-initdb.d/01_collections.js
+//   docker exec rooflens-mongodb sh -c 'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" \
+//       --authenticationDatabase admin --quiet --file /docker-entrypoint-initdb.d/01_collections.js'
+// (the password comes from the container's environment, never the command line)
 //
 // Idempotent: creates missing collections, updates validators on existing ones,
 // and createIndex() is a no-op when the index already exists.
@@ -25,6 +26,20 @@ function ensureCollection(name, options) {
 }
 
 const INT = ['int', 'long'];
+
+// A collection can have only ONE text index. If an older run of this script made
+// one on other fields, createIndex() fails with "equivalent index already exists",
+// so a text index with different fields is dropped first.
+function ensureTextIndex(name, fields) {
+  const wanted = Object.keys(fields).sort().join(',');
+  for (const ix of db[name].getIndexes()) {
+    if (ix.key._fts === 'text' && Object.keys(ix.weights).sort().join(',') !== wanted) {
+      db[name].dropIndex(ix.name);
+      print(`dropped   ${name}.${ix.name} (text index fields changed)`);
+    }
+  }
+  db[name].createIndex(fields);
+}
 
 // GeoJSON stores [longitude, latitude] — the reverse of how people usually say it.
 // Bounding the two positions to Singapore makes the classic swapped-coordinates
@@ -101,7 +116,8 @@ db.block_profiles.createIndex({ 'price_summary.flat_type': 1, 'price_summary.med
 // ------------------------------------------------------------------ amenities
 // Polymorphic pattern: MRT/LRT exits, schools, hawker centres and parks share one
 // collection and one geo index, but each type carries its own fields.
-// (Relational equivalent: the ISA hierarchy silver.amenity -> mrt_exit | school | hawker_centre | park.)
+// (Relational equivalent: the ISA hierarchy silver.amenity -> mrt_exit | school | hawker_centre | park
+//  | clinic | preschool | supermarket, the last three added by Postgres migration 030.)
 //
 // Revised after profiling the real data (analysis/05):
 //   * LTA's file has no line information and its records are EXITS, so an mrt
@@ -116,7 +132,7 @@ ensureCollection('amenities', {
     required: ['_id', 'type', 'name', 'location', 'sync'],
     properties: {
       _id:      { bsonType: 'string', description: 'silver.amenity.source_key, e.g. "mrt_exit:21404"' },
-      type:     { enum: ['mrt', 'school', 'hawker', 'park'] },
+      type:     { enum: ['mrt', 'school', 'hawker', 'park', 'clinic', 'preschool', 'supermarket'] },
       name:     { bsonType: 'string' },
       location: sgPoint,
       boundary: { bsonType: 'object', required: ['type', 'coordinates'],
@@ -128,11 +144,14 @@ ensureCollection('amenities', {
       has_primary: { bsonType: 'bool' },                                                 // school
       postal_code: { bsonType: 'string', pattern: '^[0-9]{6}$' },                        // school
       ccas:       { bsonType: 'array', items: { bsonType: 'string' } },                  // school (future)
-      programmes: { bsonType: 'array', items: { bsonType: 'string' } },                  // school (future)
+      programmes: { bsonType: 'array', items: { bsonType: 'string' } },                  // clinic (CHAS, CDMP ...)
       status:     { bsonType: 'string' },                                                // hawker
       is_open:    { bsonType: 'bool' },                                                  // hawker
       stalls:     { bsonType: INT, minimum: 0 },                                         // hawker
       area_ha:    { bsonType: 'number', minimum: 0 },                                    // park
+      hci_code:   { bsonType: 'string' },                                                // clinic
+      centre_code: { bsonType: 'string' },                                               // preschool
+      licence_no: { bsonType: 'string' },                                                // supermarket
       is_nature_reserve: { bsonType: 'bool' },                                           // park
       sync:       { bsonType: 'object' },
     },
@@ -142,11 +161,14 @@ ensureCollection('amenities', {
       { properties: { type: { enum: ['school'] } }, required: ['level', 'has_primary'] },
       { properties: { type: { enum: ['hawker'] } }, required: ['status', 'is_open'] },
       { properties: { type: { enum: ['park'] } },   required: ['boundary', 'area_ha'] },
+      { properties: { type: { enum: ['clinic'] } }, required: ['programmes'] },             // Postgres migration 030
+      { properties: { type: { enum: ['preschool'] } } },
+      { properties: { type: { enum: ['supermarket'] } }, required: ['licence_no'] },
     ],
   } },
 });
 db.amenities.createIndex({ type: 1, location: '2dsphere' });
-db.amenities.createIndex({ name: 'text', station_name: 'text' });
+ensureTextIndex('amenities', { name: 'text', station_name: 'text' });
 
 // ------------------------------------------------------------------ reviews
 // Owned by MongoDB (user-generated, variable structure). Referenced, not embedded,
@@ -173,7 +195,7 @@ ensureCollection('reviews', {
 });
 db.reviews.createIndex({ user_id: 1, block_id: 1 }, { unique: true });  // one review per user per block
 db.reviews.createIndex({ block_id: 1, created_at: -1 });               // "latest reviews for this block"
-db.reviews.createIndex({ text: 'text', tags: 'text' });
+ensureTextIndex('reviews', { text: 'text', tags: 'text' });
 
 // ------------------------------------------------------------------ market_snapshots
 // Bucket pattern: one document per (town, flat type, YEAR) holding up to 12

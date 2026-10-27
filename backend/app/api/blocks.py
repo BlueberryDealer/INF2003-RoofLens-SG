@@ -26,7 +26,7 @@ from app.db import mongo, postgres
 
 router = APIRouter(prefix="/api", tags=["buildings"])
 
-AmenityType = Literal["mrt", "school", "hawker", "park"]
+AmenityType = Literal["mrt", "school", "hawker", "park", "clinic", "preschool", "supermarket"]
 Engine = Literal["mongo", "pg"]
 
 # Which amenities count, identical to the ranking's definition
@@ -35,7 +35,9 @@ Engine = Literal["mongo", "pg"]
 MONGO_FILTER = {"mrt": {"type": "mrt", "rail_type": "MRT"},
                 "school": {"type": "school", "has_primary": True},
                 "hawker": {"type": "hawker", "is_open": True},
-                "park": {"type": "park", "area_ha": {"$gte": 1}}}
+                "park": {"type": "park", "area_ha": {"$gte": 1}},
+                "clinic": {"type": "clinic"}, "preschool": {"type": "preschool"},          # migration 030
+                "supermarket": {"type": "supermarket"}}
 
 
 def _profile(block_id: int, projection: dict | None = None) -> dict:
@@ -181,7 +183,10 @@ def _nearby_pg(block_id: int, type: str, radius: int) -> list:
     with postgres.read() as conn:
         return conn.execute("""
             SELECT a.amenity_id AS id, a.name,
-                   round(ST_Distance(a.geog, b.location)) AS distance_m
+                   round(ST_Distance(a.geog, b.location)) AS distance_m,
+                   -- same shape as MongoDB's 'location' (GeoJSON point), for the map
+                   json_build_object('type', 'Point', 'coordinates', json_build_array(
+                       ST_X(ST_PointOnSurface(a.geog::geometry)), ST_Y(ST_PointOnSurface(a.geog::geometry)))) AS location
             FROM silver.v_block_location b
             JOIN silver.v_ranked_amenity a
               ON a.rank_type = %(type)s AND ST_DWithin(a.geog, b.location, %(radius)s)

@@ -50,9 +50,42 @@ NO_MAX = 20_000_000                         # same "no maximum" ceiling as the w
 PRIORITIES = {                              # JevAI name -> rank_blocks weight parameter
     "value": "w_affordability", "mrt": "w_mrt", "schools": "w_schools",
     "food": "w_food", "green": "w_green", "lease": "w_lease",
+    "clinic": "w_clinic", "preschool": "w_preschool", "supermarket": "w_supermarket",
 }
 PRIORITY_WORDS = {"value": "good value", "mrt": "near MRT", "schools": "near primary schools",
-                  "food": "near hawker food", "green": "near parks", "lease": "more lease left"}
+                  "food": "near hawker food", "green": "near parks", "lease": "more lease left",
+                  "clinic": "near a clinic", "preschool": "near pre-schools", "supermarket": "near a supermarket"}
+
+
+# ---------------------------------------------------------------- More filters (migration 029)
+
+FLOOR_BAND_LABELS = {1: "1st-5th", 2: "6th-10th", 3: "11th-15th", 4: "16th-20th", 5: "21st-25th",
+                     6: "26th-30th", 7: "above 30th"}
+FLOOR_WORDS = {"low": [1], "mid": [2, 3], "high": [3, 4, 5, 6, 7], "very high": [5, 6, 7]}
+AREA = r"(\d{2,3}(?:\.\d)?)\s*(?:sqm|sq\.?\s?m|m2|m²|square met(?:er|re)s?)\b"
+FOR_SALE = r"\bfor sale\b|\bon (?:the )?market\b|\blisted\b|\bavailable (?:now|flats?|units?)\b"
+
+
+def band_of(storey: int) -> int:
+    return min(7, (storey - 1) // 5 + 1)
+
+
+def _school_core(name: str) -> str:
+    """'NANYANG PRIMARY SCHOOL' -> 'nanyang'; used to spot a school in a sentence."""
+    return re.sub(r"\s+(primary school|school)$", "", name.strip().lower())
+
+
+def find_school(q: str, schools: dict[int, str]) -> int | None:
+    """The primary school named in q ('near Nanyang Primary', 'within 1km of rosyth'), longest name first."""
+    for sid, name in sorted(schools.items(), key=lambda kv: -len(kv[1])):
+        core = re.escape(_school_core(name))
+        if re.search(rf"\b{core}\s+(?:primary|pri|ps)\b", q) or re.search(rf"\b{re.escape(name.lower())}\b", q):
+            return sid
+    return None
+
+
+def _school_km(q: str) -> int:
+    return 2 if re.search(r"\b2\s*km\b|two kilomet", q) else 1
 
 
 # ---------------------------------------------------------------- reader 1: Jev
@@ -64,6 +97,9 @@ PRIORITY_STATEMENTS = {
     "food": "being near hawker centres or food",
     "green": "being near parks or greenery",
     "lease": "a newer flat or more lease left",
+    "clinic": "being near a clinic or doctor",
+    "preschool": "being near a pre-school, childcare or kindergarten",
+    "supermarket": "being near a supermarket or grocery shop",
 }
 FLAT_TYPE_HINTS = {"EXECUTIVE": "executive flat (EA / EM)", "MULTI GENERATION": "multi-generation flat"}
 YES_TOWN = 0.6          # noul thresholds. A town needs a clear yes;
@@ -126,6 +162,20 @@ def read_with_jev(query: str, towns: list[str], flat_types: list[str], hubs: lis
     for i, (span, _) in enumerate(years):
         questions[f"lease_{i}"] = {"type": "noul",
                                    "instructions": f'"{span}" is the least remaining lease the buyer wants.'}
+    questions["floor"] = {"type": "choice", "instructions": "Which floor level does the buyer ask for?",
+                          "criteria": {"any": "no floor level is mentioned",
+                                       "low": "a low floor (1st to 5th)", "mid": "a middle floor (6th to 15th)",
+                                       "high": "a high floor (11th and above)",
+                                       "very high": "a very high floor (21st and above)"}}
+    questions["for_sale"] = {"type": "noul", "instructions": "Does the buyer want only flats that are for sale now?",
+                             "criteria": {"true": "the request asks for flats on the market or listed for sale now",
+                                          "false": "the request does not mention it"}}
+    areas = [(m.group(0), float(m.group(1))) for m in re.finditer(AREA, query, flags=re.I)][:3]
+    for i, (span, _) in enumerate(areas):
+        questions[f"area_{i}"] = {"type": "choice", "instructions": f'What does "{span}" mean in the request?',
+                                  "criteria": {"min": "the smallest floor area the buyer accepts",
+                                               "max": "the largest floor area the buyer wants",
+                                               "other": "not a floor area limit"}}
 
     resp = httpx.post(API_URL, timeout=TIMEOUT_S,
                       headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -146,6 +196,13 @@ def read_with_jev(query: str, towns: list[str], flat_types: list[str], hubs: lis
     for i, (_, v) in enumerate(years):
         if ans[f"lease_{i}"]["noul"] >= 0.5:
             out["min_lease_years"] = v
+    if ans["floor"]["choice"] != "any":
+        out["floor_bands"] = FLOOR_WORDS[ans["floor"]["choice"]]
+    out["for_sale"] = ans["for_sale"]["noul"] >= YES_PRIORITY
+    for i, (_, v) in enumerate(areas):
+        role = ans[f"area_{i}"]["choice"]
+        if role in ("min", "max"):
+            out[f"area_{role}"] = v
     return out
 
 
@@ -163,9 +220,11 @@ def merge(jev: dict, rules: dict) -> dict:
         out["flat_type"] = rules.get("flat_type", "ALL")
     if jev.get("workplace") in (None, "NONE"):
         out["workplace"] = rules.get("workplace", "NONE")
-    for k in ("budget_min", "budget_max", "min_lease_years"):
+    for k in ("budget_min", "budget_max", "min_lease_years", "floor_bands", "area_min", "area_max",
+              "school_id", "school_km"):
         if k not in jev and k in rules:
             out[k] = rules[k]
+    out["for_sale"] = bool(jev.get("for_sale") or rules.get("for_sale"))
     return out
 
 
@@ -202,11 +261,14 @@ HUB_WORDS = {a for aliases in HUB_ALIASES.values() for a in aliases}
 WORK = r"(?:work|working|office|job|commut\w*|travel\w*|go(?:ing)? to)\b[^.;,]{0,25}?"
 PRIORITY_PATTERNS = {
     "mrt": r"\bmrt\b|\btrain\b|\bstation\b",
-    "schools": r"school",
+    "schools": r"(?<!pre)(?<!pre-)school",
     "food": r"hawker|\bfood\b|\beat",
     "green": r"\bparks?\b|green|nature",
     "lease": r"\bnew(?:er)?\b|\byoung(?:er)?\b|more lease|long(?:er)? lease",
     "value": r"cheap|value|bargain|good deal|undervalued|affordable|below market",
+    "clinic": r"clinic|\bdoctor|\bgp\b|polyclinic|medical",
+    "preschool": r"pre-?school|child\s?care|kindergarten|infant care|\bkids? care",
+    "supermarket": r"supermarket|grocer|fairprice|ntuc|cold storage|sheng siong",
 }
 MONEY = r"\$?\s*(\d+(?:[.,]\d+)*)\s*(k|thousand|m|mil|million)?\b"
 # Station names that are also ordinary English words are not read as places.
@@ -236,7 +298,7 @@ def _amount(num: str, unit: str | None) -> int | None:
 
 
 def read_with_rules(query: str, towns: list[str], flat_types: list[str], hubs: list[str],
-                    places: dict[str, str] | None = None) -> dict:
+                    places: dict[str, str] | None = None, schools: dict[int, str] | None = None) -> dict:
     q = " " + query.lower() + " "
     out: dict = {"flat_type": "ALL", "towns": [], "workplace": "NONE", "priorities": []}
 
@@ -265,6 +327,28 @@ def read_with_rules(query: str, towns: list[str], flat_types: list[str], hubs: l
                 out["budget_min"] = amount
             else:
                 out["budget_max"] = amount
+
+    # More filters. Floor: "high floor", "above the 20th floor", "low floor"
+    m = re.search(r"(?:above|higher than|over|at least|from)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s*(?:floor|storey|level)", q)
+    if m and 1 <= int(m.group(1)) <= 50:
+        out["floor_bands"] = list(range(band_of(int(m.group(1)) + (0 if "least" in m.group(0) or "from" in m.group(0) else 1)), 8))
+    else:
+        for word in ("very high", "high", "mid", "low"):
+            if re.search(rf"\b{word}(?:er)?[- ](?:floor|storey|level)", q) or (word == "very high" and re.search(r"top floor", q)):
+                out["floor_bands"] = FLOOR_WORDS[word]
+                break
+    # floor area: "at least 90 sqm", "under 110 sqm", "100sqm"
+    for m in re.finditer(r"(at least|above|over|min(?:imum)?|from|under|below|max(?:imum)?|up to|less than)?\s*" + AREA, q):
+        word = m.group(1) or "at least"
+        out["area_max" if word in ("under", "below", "max", "maximum", "up to", "less than") else "area_min"] = float(m.group(2))
+    if re.search(FOR_SALE, q):
+        out["for_sale"] = True
+    sid = find_school(q, schools or {})
+    if sid:
+        out["school_id"], out["school_km"] = sid, _school_km(q)
+        # "Nanyang Primary" is a school, not a request to be near schools in general
+        q = re.sub(rf"\b(?:{re.escape(schools[sid].lower())}|{re.escape(_school_core(schools[sid]))}\s+"
+                   rf"(?:primary school|primary|pri|ps))\b", " ", q)
 
     # lease: "at least 60 years", "70+ years lease", "60 years left"
     m = re.search(r"(\d{2})\s*\+?\s*(?:years?|yrs?)", q)
@@ -304,7 +388,8 @@ def read_with_rules(query: str, towns: list[str], flat_types: list[str], hubs: l
 
 # ---------------------------------------------------------------- validate and explain
 
-def to_params(raw: dict, towns: list[str], flat_types: list[str], hubs: dict[str, int]) -> dict:
+def to_params(raw: dict, towns: list[str], flat_types: list[str], hubs: dict[str, int],
+              schools: dict[int, str] | None = None) -> dict:
     """Reader output -> /api/search/rank parameters. Anything not allowed is dropped."""
     def num(key, lo, hi):
         v = raw.get(key)
@@ -327,10 +412,19 @@ def to_params(raw: dict, towns: list[str], flat_types: list[str], hubs: dict[str
     for p, w in PRIORITIES.items():
         params[w] = 3.0 if p in priorities else 1.0
     params["w_commute"] = 3.0 if params["hub_id"] else 0.0
+    bands = sorted({b for b in raw.get("floor_bands") or [] if isinstance(b, int) and 1 <= b <= 7})
+    area = {k: float(raw[k]) for k in ("area_min", "area_max")
+            if isinstance(raw.get(k), (int, float)) and 20 <= raw[k] <= 300}
+    if len(area) == 2 and area["area_min"] > area["area_max"]:
+        area = {"area_min": area["area_max"], "area_max": area["area_min"]}
+    sid = raw.get("school_id") if raw.get("school_id") in (schools or {}) else None
+    params.update(floor_bands=bands or None, area_min=area.get("area_min"), area_max=area.get("area_max"),
+                  school_id=sid, school_m=1000 * (2 if raw.get("school_km") == 2 else 1) if sid else 1000,
+                  for_sale=bool(raw.get("for_sale")))
     return params
 
 
-def describe(params: dict, hub_names: dict[int, str]) -> str:
+def describe(params: dict, hub_names: dict[int, str], school_names: dict[int, str] | None = None) -> str:
     """'4-room flats up to $600k in Tampines or Bedok, near MRT, about 20 min ... ' from the VALIDATED filters."""
     def money(v):
         return f"${v / 1e6:.1f}M".replace(".0M", "M") if v >= 1_000_000 else f"${round(v / 1000)}k"
@@ -348,6 +442,21 @@ def describe(params: dict, hub_names: dict[int, str]) -> str:
         what += " in " + (", ".join(names[:-1]) + " or " + names[-1] if len(names) > 1 else names[0])
     if params["min_lease"]:
         what += f" with at least {params['min_lease']} years of lease left"
+    bands = params.get("floor_bands")
+    if bands:
+        what += (f", from the {FLOOR_BAND_LABELS[bands[0]].split('-')[0]} floor up" if bands[-1] == 7 and len(bands) > 1
+                 else ", on floors " + ", ".join(FLOOR_BAND_LABELS[b] for b in bands))
+    if params.get("area_min") and params.get("area_max"):
+        what += f", {params['area_min']:g}-{params['area_max']:g} sqm"
+    elif params.get("area_min"):
+        what += f", at least {params['area_min']:g} sqm"
+    elif params.get("area_max"):
+        what += f", up to {params['area_max']:g} sqm"
+    if params.get("school_id"):
+        what += (f", within {params['school_m'] // 1000} km of "
+                 f"{(school_names or {}).get(params['school_id'], 'the school').title()}")
+    if params.get("for_sale"):
+        what += ", for sale now"
     extras = [PRIORITY_WORDS[p] for p, w in PRIORITIES.items() if params[w] >= 3]
     if params["hub_id"]:
         extras.append(f"short commute to {hub_names[params['hub_id']]}")

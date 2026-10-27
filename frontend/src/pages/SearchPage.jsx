@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import FilterDropdown from '../components/FilterDropdown';
 import ResultsMap from '../components/ResultsMap';
 import { BlockArt, Skyline } from '../components/art';
-import { FACTOR_LABEL, NO_MAX, Problem, ScoreBars, flatLabel, money, priceRange, rowKey, title, typeLabel } from '../components/ui';
+import { FACTOR_LABEL, NO_MAX, Problem, ScoreBars, flatLabel, metres, money, priceRange, rowKey, title, typeLabel } from '../components/ui';
 import { useApi } from '../hooks/useApi';
 import { useAuth } from '../hooks/useAuth';
 import { api, friendly } from '../services/api';
@@ -21,10 +21,20 @@ const PRIORITIES = [
   ['w_food', 'Near hawker food'],
   ['w_green', 'Near parks'],
   ['w_lease', 'More lease left'],
+  ['w_supermarket', 'Near a supermarket'],
+  ['w_clinic', 'Near a clinic'],
+  ['w_preschool', 'Near pre-schools'],
 ];
-const SHORT = { w_affordability: 'value', w_mrt: 'MRT', w_schools: 'schools', w_food: 'hawker food', w_green: 'parks', w_lease: 'lease' };
+const SHORT = { w_affordability: 'value', w_mrt: 'MRT', w_schools: 'schools', w_food: 'hawker food', w_green: 'parks', w_lease: 'lease',
+  w_supermarket: 'supermarket', w_clinic: 'clinic', w_preschool: 'pre-schools' };
 // "Clear all" returns here: every filter open. flat_type '' = all flat types; hub_id '' = no workplace.
-const DEFAULTS = { flat_type: '', budget_min: 0, budget_max: NO_MAX, min_lease: 0, towns: [], priorities: [], hub_id: '' };
+// "More filters" (floors, area, school, for sale) default to off.
+const MORE = { floors: [], area_min: '', area_max: '', school_id: '', school_km: 1, for_sale: false };
+const DEFAULTS = { flat_type: '', budget_min: 0, budget_max: NO_MAX, min_lease: 0, towns: [], priorities: [], hub_id: '', ...MORE };
+// HDB's floor bands; the API numbers them 1-7.
+const FLOOR_BANDS = ['1st - 5th floor', '6th - 10th floor', '11th - 15th floor', '16th - 20th floor',
+  '21st - 25th floor', '26th - 30th floor', 'Above 30th floor'];
+const AREAS = [40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 150];
 
 // Search criteria live in the URL, so saved searches and shared links reopen the same results.
 function fromUrl(sp) {
@@ -36,6 +46,12 @@ function fromUrl(sp) {
     towns: sp.get('towns') ? sp.get('towns').split(',') : [],
     priorities: PRIORITIES.map(([k]) => k).filter((k) => Number(sp.get(k) || 1) >= 3),
     hub_id: sp.get('hub_id') || '',
+    floors: sp.get('floors') ? sp.get('floors').split(',').map(Number) : [],
+    area_min: sp.get('area_min') ? Number(sp.get('area_min')) : '',
+    area_max: sp.get('area_max') ? Number(sp.get('area_max')) : '',
+    school_id: sp.get('school_id') || '',
+    school_km: Number(sp.get('school_km') || 1),
+    for_sale: sp.get('for_sale') === 'true',
   };
 }
 
@@ -49,6 +65,12 @@ function fromParams(p) {
     towns: p.towns || [],
     priorities: PRIORITIES.map(([k]) => k).filter((k) => Number(p[k]) >= 3),
     hub_id: p.hub_id ? String(p.hub_id) : '',
+    floors: p.floor_bands || [],
+    area_min: p.area_min ? Number(p.area_min) : '',
+    area_max: p.area_max ? Number(p.area_max) : '',
+    school_id: p.school_id ? String(p.school_id) : '',
+    school_km: p.school_m >= 2000 ? 2 : 1,
+    for_sale: !!p.for_sale,
   };
 }
 
@@ -61,8 +83,16 @@ function toQuery(c) {
   // Choosing a workplace makes commute a priority (weight 3, like a ticked item);
   // without one the factor is off.
   if (c.hub_id) { q.hub_id = c.hub_id; q.w_commute = 3; } else { q.w_commute = 0; }
+  if (c.floors?.length) q.floors = [...c.floors].sort((a, b) => a - b).join(',');
+  if (c.area_min) q.area_min = c.area_min;
+  if (c.area_max) q.area_max = c.area_max;
+  if (c.school_id) { q.school_id = c.school_id; q.school_km = c.school_km || 1; }
+  if (c.for_sale) q.for_sale = 'true';
   return q;
 }
+
+// How many of the "More filters" are switched on (shown on the button).
+const moreCount = (c) => [c.floors?.length, c.area_min || c.area_max, c.school_id, c.for_sale].filter(Boolean).length;
 
 export default function SearchPage() {
   const [sp, setSp] = useSearchParams();
@@ -74,6 +104,8 @@ export default function SearchPage() {
   const flatTypes = useApi('/api/flat-types');
   const hubs = useApi('/api/hubs');
   const hubName = (id) => (hubs.data || []).find((h) => String(h.hub_id) === String(id))?.name;
+  const schools = useApi('/api/schools');
+  const schoolName = (id) => title((schools.data || []).find((x) => String(x.school_id) === String(id))?.name || '');
   const query = useMemo(() => toQuery(applied), [applied]);
   // A JevAI answer already holds the ranked results for its filters: show those
   // instead of asking again (which would also log the search twice). Changing any
@@ -225,6 +257,9 @@ export default function SearchPage() {
           ))}
         </FilterDropdown>
 
+        <MoreFilters form={form} update={update} schools={schools.data || []} schoolName={schoolName}
+                     onApply={(c) => setSp(toQuery(c))} applied={applied} />
+
         <div className="filter-actions">
           <button className="primary" type="submit">Search</button>
           <button type="button" className="link" onClick={clear} disabled={isDefault}>Clear all</button>
@@ -255,7 +290,8 @@ export default function SearchPage() {
           )}
           <ol className="ranked">
             {sorted.map((r) => (
-              <ResultCard key={rowKey(r)} r={r} hub={hubName(applied.hub_id)} active={active === rowKey(r)} onHover={setActive} />
+              <ResultCard key={rowKey(r)} r={r} hub={hubName(applied.hub_id)} school={applied.school_id && schoolName(applied.school_id)}
+                          active={active === rowKey(r)} onHover={setActive} />
             ))}
           </ol>
         </section>
@@ -265,6 +301,104 @@ export default function SearchPage() {
         </aside>
       </div>
     </div>
+  );
+}
+
+// "More filters", as on HDB's Find a Flat page. Changes stay in the form until
+// "Apply filters" (which also searches); "Clear" switches all of them off.
+function MoreFilters({ form, update, schools, schoolName, onApply, applied }) {
+  const [q, setQ] = useState('');
+  const n = moreCount(form);
+  const toggleFloor = (b) => update({ floors: form.floors.includes(b) ? form.floors.filter((x) => x !== b) : [...form.floors, b] });
+  const matches = q.trim().length < 2 ? [] : schools.filter((x) => x.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8);
+  return (
+    <FilterDropdown label="More filters" summary={n ? `${n} on` : 'None'} wide align="right">
+      {(close) => (
+        <div className="more-filters">
+          <fieldset>
+            <legend>Floor range</legend>
+            <div className="panel-actions">
+              <button type="button" className="link" onClick={() => update({ floors: [1, 2, 3, 4, 5, 6, 7] })}>Select all</button>
+              <button type="button" className="link" onClick={() => update({ floors: [] })}>Clear</button>
+            </div>
+            {FLOOR_BANDS.map((label, i) => (
+              <label key={label} className="check">
+                <input type="checkbox" checked={form.floors.includes(i + 1)} onChange={() => toggleFloor(i + 1)} /> {label}
+              </label>
+            ))}
+            <p className="panel-hint">Blocks where flats on these floors sold in the last 2 years.</p>
+          </fieldset>
+
+          <div className="more-col">
+            <fieldset>
+              <legend>Floor area</legend>
+              <div className="area-range">
+                <label className="field"><span>Minimum</span>
+                  <select value={form.area_min} onChange={(e) => update({ area_min: e.target.value ? Number(e.target.value) : '' })}>
+                    <option value="">Any</option>
+                    {AREAS.filter((a) => !form.area_max || a <= form.area_max).map((a) => <option key={a} value={a}>{a} sqm</option>)}
+                  </select></label>
+                <label className="field"><span>Maximum</span>
+                  <select value={form.area_max} onChange={(e) => update({ area_max: e.target.value ? Number(e.target.value) : '' })}>
+                    <option value="">Any</option>
+                    {AREAS.filter((a) => !form.area_min || a >= form.area_min).map((a) => <option key={a} value={a}>{a} sqm</option>)}
+                  </select></label>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Availability</legend>
+              <label className="check">
+                <input type="checkbox" checked={form.for_sale} onChange={() => update({ for_sale: !form.for_sale })} />
+                Only flats for sale now
+              </label>
+            </fieldset>
+            <fieldset className="span2">
+              <legend>Near a primary school</legend>
+              {form.school_id ? (
+                <div className="chosen">
+                  <strong>{schoolName(form.school_id)}</strong>
+                  <button type="button" className="link" onClick={() => update({ school_id: '' })}>Change</button>
+                </div>
+              ) : (
+                <>
+                  <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a school name, e.g. Nanyang"
+                         aria-label="Search primary schools" />
+                  {matches.length > 0 && (
+                    <ul className="option-list school-list" role="listbox" aria-label="Primary schools">
+                      {matches.map((x) => (
+                        <li key={x.school_id}>
+                          <button type="button" role="option" aria-selected="false"
+                                  onClick={() => { update({ school_id: String(x.school_id) }); setQ(''); }}>{title(x.name)}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+              <div className="radio-row" role="radiogroup" aria-label="Distance">
+                {[1, 2].map((km) => (
+                  <label key={km} className="check">
+                    <input type="radio" name="school_km" checked={form.school_km === km} onChange={() => update({ school_km: km })} />
+                    Within {km} km
+                  </label>
+                ))}
+              </div>
+              <p className="panel-hint">Distances used for Primary 1 registration priority (straight line from the block).</p>
+            </fieldset>
+
+          </div>
+
+          <div className="more-actions">
+            <button type="button" className="link" disabled={!n}
+                    onClick={() => update({ ...MORE })}>Clear</button>
+            <button type="button" onClick={() => { update({ floors: applied.floors, area_min: applied.area_min, area_max: applied.area_max,
+              school_id: applied.school_id, school_km: applied.school_km, for_sale: applied.for_sale }); close(); }}>Cancel</button>
+            <button type="button" className="primary" onClick={() => { onApply(form); close(); }}>Apply filters</button>
+          </div>
+        </div>
+      )}
+    </FilterDropdown>
   );
 }
 
@@ -307,7 +441,7 @@ function JevaiBox({ onAnswer, answer }) {
 // "MRT access" -> "MRT", "schools nearby" -> "primary schools"
 const phrase = (f) => { const l = FACTOR_LABEL[f] || f; return l === 'MRT' ? l : l.toLowerCase(); };
 
-function ResultCard({ r, hub, active, onHover }) {
+function ResultCard({ r, hub, school, active, onHover }) {
   const [blockNo, ...street] = r.address.split(' ');
   const premium = r.premium_pct;
   return (
@@ -330,6 +464,9 @@ function ResultCard({ r, hub, active, onHover }) {
                 </span>
               ))}
             {r.commute_min != null && hub && <span className="tag">About {r.commute_min} min to {hub} by MRT</span>}
+            {r.chosen_school_m != null && school && <span className="tag">{metres(r.chosen_school_m)} to {school}</span>}
+            {r.for_sale > 0 && <span className="tag good">{r.for_sale} for sale now</span>}
+            {r.median_area != null && <span className="tag">{Math.round(r.median_area)} sqm (median)</span>}
             <span className="tag">{r.remaining_lease} years lease left</span>
             <span className="tag">{r.txn_count} sales in 2 years</span>
           </p>

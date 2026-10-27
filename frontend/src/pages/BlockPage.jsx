@@ -11,7 +11,8 @@ import { useApi } from '../hooks/useApi';
 import { useAuth } from '../hooks/useAuth';
 import { api, friendly } from '../services/api';
 
-const AMENITIES = [['mrt', 'MRT'], ['school', 'Schools'], ['hawker', 'Hawker'], ['park', 'Parks']];
+const AMENITIES = [['mrt', 'MRT'], ['school', 'Schools'], ['hawker', 'Hawker'], ['park', 'Parks'],
+  ['supermarket', 'Supermarkets'], ['clinic', 'Clinics'], ['preschool', 'Pre-schools']];
 
 export default function BlockPage() {
   const { blockId } = useParams();
@@ -39,7 +40,8 @@ export default function BlockPage() {
               : b.reviews?.count ? `${b.reviews.average.toFixed(1)} of 5 from ${b.reviews.count} reviews` : 'No reviews yet'}</span>
           </p>
           <ul className="amenity-chips" aria-label="Nearest amenities">
-            {[['mrt', 'MRT'], ['school', 'Primary school'], ['hawker', 'Hawker centre'], ['park', 'Park']].map(([k, label]) => (
+            {[['mrt', 'MRT'], ['school', 'Primary school'], ['hawker', 'Hawker centre'], ['park', 'Park'],
+              ['supermarket', 'Supermarket'], ['clinic', 'Clinic'], ['preschool', 'Pre-school']].map(([k, label]) => (
               b.amenities?.nearest_m?.[k] != null && (
                 <li key={k}><Icon name={k} /> {label} <strong>{metres(b.amenities.nearest_m[k])}</strong></li>
               )
@@ -119,7 +121,7 @@ function WatchButton({ blockId, flatTypes, initial }) {
       <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Flat type">
         {flatTypes.map((t) => <option key={t} value={t}>{flatLabel(t)}</option>)}
       </select>
-      <input type="number" min="1" step="5000" placeholder="Alert me below $" value={target}
+      <input type="number" min="1" step="1" placeholder="Alert me below $" value={target}
              onChange={(e) => setTarget(e.target.value)} aria-label="Target price" />
       <button type="submit">Watch</button>
       {msg && <span className="note">{msg}</span>}

@@ -59,6 +59,9 @@ export const FACTORS = [
   ['food', 'Hawker food', 'hawker food nearby'],
   ['green', 'Parks', 'green space'],
   ['lease', 'Lease left', 'remaining lease'],
+  ['supermarket', 'Supermarket', 'supermarket nearby'],
+  ['clinic', 'Clinic', 'clinics nearby'],
+  ['preschool', 'Pre-schools', 'pre-schools nearby'],
   ['commute', 'Commute', 'commute'],
 ];
 export const FACTOR_LABEL = Object.fromEntries(FACTORS.map(([, label, db]) => [db, label]));

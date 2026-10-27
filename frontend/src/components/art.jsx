@@ -92,6 +92,9 @@ const PATHS = {
   hawker: <><path d="M4 12h16a8 8 0 0 1-16 0z" /><path d="M9 4c0 2 2 2 2 4M14 4c0 2 2 2 2 4" /></>,
   park: <><circle cx="12" cy="9" r="6" /><path d="M12 15v6M9 21h6" /></>,
   lease: <><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 2" /></>,
+  clinic: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M12 8v8M8 12h8" /></>,
+  preschool: <><path d="M4 20V10l8-6 8 6v10z" /><circle cx="12" cy="13" r="2" /><path d="M9 20v-2a3 3 0 0 1 6 0v2" /></>,
+  supermarket: <><path d="M3 4h2l2.4 10.5a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6.2" /><circle cx="9" cy="19" r="1.3" /><circle cx="17" cy="19" r="1.3" /></>,
 };
 
 export function Icon({ name, size = 18 }) {

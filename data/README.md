@@ -41,11 +41,18 @@ Source: data.gov.sg. Put the files in `data/raw/amenities/`.
 | LTA MRT Station Exit | LTA | `LTAMRTStationExit.geojson` | `mrt_exit` |
 | Parks | NParks | `NParksParks.geojson` | `park` |
 | General information of schools | MOE | `GeneralInformationOfSchools.csv` | `school` |
+| CHAS Clinics | MOH | `CHASClinics.geojson` | `clinic` |
+| Pre-Schools Location | ECDA | `PreSchoolsLocation.geojson` | `preschool` |
+| List of Supermarket Licences | NEA | `ListofSupermarketLicences.csv` | `supermarket` |
 
 Load each with `python scripts/etl/load_bronze_reference.py <loaded as> <file>`.
 The school list has postal codes but no coordinates:
 `python scripts/etl/geocode_schools.py` looks them up in OneMap and writes
-`data/processed/geocoded_schools.csv` (loaded as `school_geocode`).
+`data/processed/geocoded_schools.csv` (loaded as `school_geocode`). The supermarket
+list is the same: `python scripts/etl/geocode_supermarkets.py` writes
+`data/processed/geocoded_supermarkets.csv` (loaded as `supermarket_geocode`).
+The clinic and pre-school files are KML conversions (each field sits inside the
+`Description` property); the loader reads them as they are.
 The full order is in `docs/user-manual.md`, section 5.
 
 ## Download log
@@ -57,5 +64,8 @@ Record each download here so the report can cite exact versions.
 | Resale flat prices (all files) | | | |
 | Hawker Centres | | | |
 | LTA MRT Station Exit | | | |
+| CHAS Clinics | | | |
+| Pre-Schools Location | | | |
+| List of Supermarket Licences | | | |
 | Parks | | | |
 | General information of schools | | | |

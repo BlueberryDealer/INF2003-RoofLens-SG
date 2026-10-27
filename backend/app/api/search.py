@@ -47,12 +47,29 @@ def rank(
                                                     "Without it the commute factor is off (weight 0)"),
     w_affordability: float = weight(), w_commute: float = weight(), w_mrt: float = weight(),
     w_schools: float = weight(), w_food: float = weight(), w_green: float = weight(), w_lease: float = weight(),
+    w_clinic: float = weight(), w_preschool: float = weight(), w_supermarket: float = weight(),   # migration 030
+    # "More filters" (migration 029)
+    floors: str | None = Query(None, examples=["3,4"], description="floor bands, comma-separated: 1 = floors 1-5, "
+                                                                 "2 = 6-10, ... 6 = 26-30, 7 = above 30"),
+    area_min: float | None = Query(None, ge=20, le=300, description="minimum median floor area, sqm"),
+    area_max: float | None = Query(None, ge=20, le=300, description="maximum median floor area, sqm"),
+    school_id: int | None = Query(None, ge=1, description="a primary school (GET /api/schools)"),
+    school_km: int = Query(1, ge=1, le=2, description="within 1 km or 2 km of school_id"),
+    for_sale: bool = Query(False, description="only flats listed for sale now"),
     limit: int = Query(20, ge=1, le=100),
     user_id: int | None = Depends(optional_user),
     x_session_id: str | None = Header(None, description="random id the frontend keeps per browser"),
 ):
     if budget_min > budget_max:
         raise HTTPException(status_code=400, detail="budget_min cannot be more than budget_max")
+    if area_min is not None and area_max is not None and area_min > area_max:
+        raise HTTPException(status_code=400, detail="area_min cannot be more than area_max")
+    try:
+        bands = sorted({int(b) for b in floors.split(",") if b.strip()}) if floors else None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="floors must be numbers 1-7, e.g. 3,4") from None
+    if bands and not all(1 <= b <= 7 for b in bands):
+        raise HTTPException(status_code=400, detail="floors must be numbers 1-7, e.g. 3,4")
     town_list = [t.strip().upper() for t in towns.split(",") if t.strip()] if towns else None
     # Commute needs a destination: with no hub the factor is switched off rather
     # than scored as "missing" for every building.
@@ -65,8 +82,15 @@ def rank(
               "towns": town_list, "hub_id": hub_id,
               "w_affordability": w_affordability, "w_commute": w_commute, "w_mrt": w_mrt,
               "w_schools": w_schools, "w_food": w_food, "w_green": w_green, "w_lease": w_lease,
+              "w_clinic": w_clinic, "w_preschool": w_preschool, "w_supermarket": w_supermarket,
+              "floor_bands": bands or None, "area_min": area_min, "area_max": area_max,
+              "school_id": school_id, "school_m": school_km * 1000, "for_sale": for_sale,
               "limit": limit}
     return run_rank(params, background, user_id, x_session_id, source="form")
+
+
+MORE_FILTERS = {"floor_bands": None, "area_min": None, "area_max": None, "school_id": None, "school_m": 1000,
+                "for_sale": False, "w_clinic": 1.0, "w_preschool": 1.0, "w_supermarket": 1.0}
 
 
 def run_rank(params: dict, background: BackgroundTasks, user_id: int | None, session_id: str | None,
@@ -78,6 +102,10 @@ def run_rank(params: dict, background: BackgroundTasks, user_id: int | None, ses
         if params["hub_id"] is not None and not conn.execute(
                 "SELECT 1 FROM silver.employment_hub WHERE hub_id = %s", (params["hub_id"],)).fetchone():
             raise HTTPException(status_code=400, detail=f"unknown hub_id {params['hub_id']} (see GET /api/hubs)")
+        params = {**MORE_FILTERS, **params}
+        if params["school_id"] is not None and not conn.execute(
+                "SELECT 1 FROM silver.v_primary_school WHERE school_id = %s", (params["school_id"],)).fetchone():
+            raise HTTPException(status_code=400, detail=f"unknown school_id {params['school_id']} (see GET /api/schools)")
         # Each parameter is cast to the type rank_blocks() declares. psycopg sends a
         # Python float as double precision and a small int as smallint, and Postgres
         # picks a function only on an exact type match (it will not silently turn
@@ -91,7 +119,12 @@ def run_rank(params: dict, background: BackgroundTasks, user_id: int | None, ses
                 %(hub_id)s::int,
                 %(w_affordability)s::numeric, %(w_commute)s::numeric, %(w_mrt)s::numeric,
                 %(w_schools)s::numeric, %(w_food)s::numeric, %(w_green)s::numeric, %(w_lease)s::numeric,
-                3, %(limit)s::int, %(budget_min)s::numeric) r
+                3, %(limit)s::int, %(budget_min)s::numeric,
+                p_floor_bands => %(floor_bands)s::smallint[], p_area_min => %(area_min)s::numeric,
+                p_area_max => %(area_max)s::numeric, p_school_id => %(school_id)s::int,
+                p_school_m => %(school_m)s::int, p_for_sale => %(for_sale)s::boolean,
+                w_clinic => %(w_clinic)s::numeric, w_preschool => %(w_preschool)s::numeric,
+                w_supermarket => %(w_supermarket)s::numeric) r
             LEFT JOIN silver.v_block_location l USING (block_id)
             -- Highest storey ever sold in the building: drives the height of its illustration.
             -- Precomputed (migration 025): computing it here probed all 38 yearly
@@ -165,8 +198,9 @@ def natural_language_search(
         flat_types = [r["name"] for r in conn.execute("SELECT name FROM silver.flat_type ORDER BY 1")]
         hubs = {r["name"]: r["hub_id"] for r in conn.execute("SELECT hub_id, name FROM silver.employment_hub")}
         places = place_towns(conn)
+        schools = {r["school_id"]: r["name"] for r in conn.execute("SELECT school_id, name FROM silver.v_primary_school")}
     fallback = None
-    rules = jevai.read_with_rules(body.query, towns, flat_types, list(hubs), places)
+    rules = jevai.read_with_rules(body.query, towns, flat_types, list(hubs), places, schools)
     try:
         raw = jevai.merge(jevai.read_with_jev(body.query, towns, flat_types, list(hubs), places), rules)
         by = "jev"
@@ -175,10 +209,10 @@ def natural_language_search(
         fallback = "no API key set" if "TYPESAFE_API_KEY" in str(e) else type(e).__name__
         if fallback != "no API key set":
             log.warning("JevAI: Jev unavailable (%s: %s); used the rule-based reader", type(e).__name__, e)
-    params = jevai.to_params(raw, towns, flat_types, hubs)
+    params = jevai.to_params(raw, towns, flat_types, hubs, schools)
     params["limit"] = body.limit
     result = run_rank(params, background, user_id, x_session_id, source="nl")
-    return {"query": body.query, "understood": jevai.describe(params, {v: k for k, v in hubs.items()}),
+    return {"query": body.query, "understood": jevai.describe(params, {v: k for k, v in hubs.items()}, schools),
             "interpreted_by": by, "fallback_reason": fallback, **result}
 
 
@@ -194,6 +228,13 @@ def towns():
 def flat_types():
     with postgres.read() as conn:
         return conn.execute("SELECT flat_type_id, name FROM silver.flat_type ORDER BY name").fetchall()
+
+
+@router.get("/schools")
+def schools():
+    """Primary schools, for the "near a school" filter (migration 029)."""
+    with postgres.read() as conn:
+        return conn.execute("SELECT school_id, name FROM silver.v_primary_school ORDER BY name").fetchall()
 
 
 @router.get("/hubs")

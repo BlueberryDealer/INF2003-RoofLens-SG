@@ -157,7 +157,7 @@ function OfferForm({ listing, onDone }) {
   return (
     <form className="offer-form" onSubmit={submit}>
       <label className="field"><span>Your offer</span>
-        <input type="number" min="1000" step="1000" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+        <input type="number" min="1000" step="1" value={amount} onChange={(e) => setAmount(e.target.value)} required />
       </label>
       <button type="submit" className="primary">Send offer</button>
       <Problem error={error} />
@@ -202,7 +202,7 @@ function SellForm({ block, flatTypes, onDone }) {
         <input type="number" min="20" max="400" step="0.1" value={form.floor_area_sqm} onChange={set('floor_area_sqm')}
                placeholder={d ? String(Number(d.area_typical)) : ''} /></label>
       <label className="field"><span>Asking price</span>
-        <input type="number" min="1000" step="1000" value={form.asking_price} onChange={set('asking_price')} required
+        <input type="number" min="1000" step="1" value={form.asking_price} onChange={set('asking_price')} required
                placeholder={median ? String(Math.round(median / 1000) * 1000) : ''} /></label>
       <label className="field wide"><span>Description (optional)</span>
         <textarea rows="2" maxLength="1000" value={form.description} onChange={set('description')} /></label>

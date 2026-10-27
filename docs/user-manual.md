@@ -107,7 +107,7 @@ Wait until both containers show **healthy** (about 30 seconds). Run
 On the first start, Docker does the following automatically:
 
 - creates PostgreSQL and runs every file in `database/postgres/migrations/` in
-  order (001 to 028): schemas, tables, constraints, indexes, views, procedures,
+  order (001 to 032): schemas, tables, constraints, indexes, views, procedures,
   roles and row-level security;
 - creates MongoDB as a one-node replica set (needed for transactions) and runs
   `database/mongodb/setup/01_collections.js`: collections, validators and indexes.
@@ -201,6 +201,10 @@ python scripts/etl/load_bronze_reference.py mrt_exit data/raw/amenities/LTAMRTSt
 python scripts/etl/load_bronze_reference.py park     data/raw/amenities/NParksParks.geojson
 python scripts/etl/load_bronze_reference.py school   data/raw/amenities/GeneralInformationOfSchools.csv
 python scripts/etl/load_bronze_reference.py school_geocode data/processed/geocoded_schools.csv
+python scripts/etl/load_bronze_reference.py clinic      data/raw/amenities/CHASClinics.geojson
+python scripts/etl/load_bronze_reference.py preschool   data/raw/amenities/PreSchoolsLocation.geojson
+python scripts/etl/load_bronze_reference.py supermarket data/raw/amenities/ListofSupermarketLicences.csv
+python scripts/etl/load_bronze_reference.py supermarket_geocode data/processed/geocoded_supermarkets.csv
 docker exec rooflens-postgres psql -U rooflens -d rooflens -c "CALL silver.load_amenities();" -c "CALL gold.refresh_amenity_nearest();" -c "CALL silver.load_hub_commute();"
 ```
 
@@ -210,11 +214,13 @@ Woodlands), for the "Commute to" filter.
 
 If your files have other names, use those names.
 
-If `geocoded_schools.csv` does not exist, create it before the `school_geocode`
-line:
+If `geocoded_schools.csv` or `geocoded_supermarkets.csv` does not exist, create it
+(OneMap account needed, as in 5.3) after loading the school list or the supermarket
+list, and before the matching `..._geocode` line:
 
 ```bash
 python scripts/etl/geocode_schools.py
+python scripts/etl/geocode_supermarkets.py
 ```
 
 ### 5.5 Gold (precomputed results)
@@ -298,7 +304,7 @@ Open **http://localhost:5173**.
 | Page | What you can do |
 |---|---|
 | **Ask JevAI** (top of Search) | Type what you want in one sentence, e.g. "4-room under $600k in Tampines or Bedok, near MRT, I work at one-north". JevAI fills in the filters below and shows what it understood; change any filter to adjust. |
-| **Search** (`/`) | Set a budget, flat type, towns, a workplace to commute to, and what matters to you (price, lease, MRT, schools, hawker centres, parks). You get a ranked list of buildings, each with the reasons for its score, on a list and a map. With a workplace chosen, each result shows its estimated commute by MRT. |
+| **Search** (`/`) | Set a budget, flat type, towns, a workplace to commute to, and what matters to you (price, lease, MRT, schools, hawker centres, parks, supermarkets, clinics, pre-schools). **More filters** adds floor range (HDB's bands), floor area, "within 1 km / 2 km of a primary school" and "only flats for sale now". You get a ranked list of buildings, each with the reasons for its score, on a list and a map. |
 | **Building** (click a result) | Prices by flat type, 10-year price trend, recent sales, nearby amenities on a map, flats for sale, resident reviews. Logged in, you can watch the building, book a viewing, make an offer or write a review. |
 | **Watchlist** | Buildings you watch, each with a target price and an alert when the building's recent median price reaches it. Saved searches can be run again. |
 | **Viewings & offers** | As a buyer: your viewings and offers. As a seller: viewings and offers on your listings. Accept or reject them. |

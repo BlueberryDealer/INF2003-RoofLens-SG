@@ -53,7 +53,7 @@ layers.
 
 | Path | Contents |
 |---|---|
-| `database/postgres/migrations/` | the PostgreSQL schema, 001 to 028 (run automatically on first start) |
+| `database/postgres/migrations/` | the PostgreSQL schema, 001 to 032 (run automatically on first start) |
 | `database/postgres/tests/`, `database/mongodb/tests/` | constraint, privilege and row-level security tests |
 | `database/postgres/analysis/` | data profiling queries (evidence in `docs/database-design/evidence/`) |
 | `database/mongodb/setup/` | MongoDB collections, validators and indexes |

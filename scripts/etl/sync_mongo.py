@@ -141,12 +141,17 @@ def amenity_ops(pg, sync: dict) -> list:
                m.station_name, m.exit_code, m.rail_type,
                s.level, s.is_primary, s.postal_code,
                h.status, h.is_open, h.cooked_food_stalls,
-               p.area_ha, p.is_nature_reserve
+               p.area_ha, p.is_nature_reserve,
+               c.hci_code, c.programmes, c.postal_code AS clinic_postal,
+               ps.centre_code, sm.licence_no, sm.postal_code AS market_postal
         FROM silver.amenity a
         LEFT JOIN silver.mrt_exit      m USING (amenity_id)
         LEFT JOIN silver.school        s USING (amenity_id)
         LEFT JOIN silver.hawker_centre h USING (amenity_id)
         LEFT JOIN silver.park          p USING (amenity_id)
+        LEFT JOIN silver.clinic        c USING (amenity_id)          -- migration 030
+        LEFT JOIN silver.preschool    ps USING (amenity_id)
+        LEFT JOIN silver.supermarket  sm USING (amenity_id)
         ORDER BY a.source_key
     """).fetchall()
     ops = []
@@ -168,6 +173,13 @@ def amenity_ops(pg, sync: dict) -> list:
         elif t == "park":
             doc.update(boundary=json.loads(r["boundary"]), area_ha=r["area_ha"],
                        is_nature_reserve=r["is_nature_reserve"])
+        elif t == "clinic":
+            doc.update(programmes=list(r["programmes"] or []),
+                       **{k: v for k, v in (("hci_code", r["hci_code"]), ("postal_code", r["clinic_postal"])) if v})
+        elif t == "preschool" and r["centre_code"]:
+            doc["centre_code"] = r["centre_code"]
+        elif t == "supermarket":
+            doc.update(licence_no=r["licence_no"], **({"postal_code": r["market_postal"]} if r["market_postal"] else {}))
         # Wholly owned by this job, so replacing the whole document is correct here.
         ops.append(ReplaceOne({"_id": doc["_id"]}, bson_safe(doc), upsert=True))
     return ops

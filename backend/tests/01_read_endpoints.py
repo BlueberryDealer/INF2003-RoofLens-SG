@@ -115,6 +115,33 @@ with TestClient(app) as c:
     check("JevAI: short forms (AMK, SBW) read as towns, 'work at JE' as the workplace",
           sorted(ab.get("towns") or []) == ["ANG MO KIO", "SEMBAWANG"] and ab.get("hub_id") is not None,
           f"{ab.get('towns')} hub={ab.get('hub_id')}")
+    # "More filters" (migration 029) and three more amenity factors (migration 030)
+    def rank(**p):
+        return c.get("/api/search/rank", params={"budget_max": 700000, "flat_type": "4 ROOM", "limit": 30, **p})
+    rs = rank(floors="3,4").json()["results"]
+    check("more filters: floor bands 3,4 -> every result sold flats on floors 11-20",
+          rs and all({3, 4} & set(r["floor_bands"]) for r in rs), str([r["floor_bands"] for r in rs[:5]]))
+    ra = rank(area_min=95, area_max=105).json()["results"]
+    check("more filters: floor area 95-105 sqm respected",
+          ra and all(95 <= r["median_area"] <= 105 for r in ra), str([r["median_area"] for r in ra[:8]]))
+    schools = c.get("/api/schools").json()
+    check("schools: the primary schools list", len(schools) > 100, f"{len(schools)} schools")
+    if schools:
+        sid = next((x["school_id"] for x in schools if "NANYANG" in x["name"]), schools[0]["school_id"])
+        r1, r2 = rank(school_id=sid).json()["results"], rank(school_id=sid, school_km=2).json()["results"]
+        check("more filters: within 1 km / 2 km of a school",
+              all(r["chosen_school_m"] <= 1000 for r in r1) and all(r["chosen_school_m"] <= 2000 for r in r2)
+              and len(r2) >= len(r1), f"1 km: {len(r1)}, 2 km: {len(r2)}")
+    rf = rank(for_sale="true", budget_max=2000000).json()["results"]
+    check("more filters: only flats for sale", all(r["for_sale"] > 0 for r in rf), f"{len(rf)} results")
+    check("more filters: bad floor band refused (400)", rank(floors="9").status_code == 400)
+    rw = rank(w_supermarket=3, w_clinic=3, w_preschool=3).json()["results"]
+    check("new factors: supermarket, clinic and pre-school scores in every result",
+          rw and all(all(k in r["scores"] for k in ("supermarket", "clinic", "preschool")) for r in rw))
+    mf = c.post("/api/search/nl", json={"query": "4-room high floor, at least 90 sqm, near a supermarket"}).json()["params"]
+    check("JevAI: reads floor, floor area and the new amenity priorities",
+          mf.get("floor_bands") and min(mf["floor_bands"]) >= 3 and mf.get("area_min") == 90 and mf.get("w_supermarket") == 3,
+          str({k: mf.get(k) for k in ("floor_bands", "area_min", "w_supermarket")}))
     check("JevAI: empty or too-long sentence refused (422)",
           c.post("/api/search/nl", json={"query": ""}).status_code == 422
           and c.post("/api/search/nl", json={"query": "x" * 301}).status_code == 422)

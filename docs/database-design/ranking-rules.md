@@ -34,6 +34,7 @@ the remaining candidates.
 | Affordability | Building's median premium vs **comparable sales** (see below) | lower | `gold.block_comparable_premium` |
 | Commute | Estimated minutes by MRT to the chosen employment hub (migration 028) | lower | `silver.block_hub_commute` |
 | MRT, schools, food, green | Walking distance to the nearest MRT / school / hawker centre / park | lower | `gold.block_amenity_nearest` |
+| Supermarket, clinic, pre-schools | Distance to the nearest supermarket / CHAS clinic / pre-school (migration 030) | lower | `gold.block_amenity_nearest` |
 | Remaining lease | 99 − years since lease start | higher | `silver.block` |
 
 - **Missing value → 50** (neutral), and the factor is listed under `missing`.
@@ -127,3 +128,15 @@ The comparables plan is the baseline for the benchmark phase: Postgres scans
 all 990k sales to find the 55k recent ones (no index on `sale_month`) and
 sorts ~7M comparable pairs with a 171 MB **disk spill** (sort exceeds
 `work_mem`). Both are measured "before" states for index and memory experiments.
+
+## Filters (migration 029)
+
+Filters remove buildings before scoring; they never change a score.
+
+| Filter | Keeps a (building, flat type) when | Source |
+|---|---|---|
+| Floor range | flats on any ticked HDB floor band (1-5, 6-10, ... above 30) sold there in the last 24 months | `gold.block_type_floor_facts.floor_bands` (array, `&&`) |
+| Floor area | the median floor area of those sales is inside the range | `gold.block_type_floor_facts.median_area` |
+| Near a primary school | the building is within 1 km or 2 km (straight line) of the chosen school | PostGIS `ST_Distance` |
+| For sale now | a listing of that flat type is open or under offer | `app.listing` |
+

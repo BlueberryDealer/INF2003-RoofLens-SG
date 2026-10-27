@@ -7,7 +7,15 @@ import { useAuth } from '../hooks/useAuth';
 import { api, friendly } from '../services/api';
 
 const STATUS = { open: 'For sale', under_offer: 'Under offer', sold: 'Sold', withdrawn: 'Withdrawn',
-                 pending: 'Waiting for the seller', accepted: 'Accepted', rejected: 'Declined', booked: 'Booked', cancelled: 'Cancelled' };
+                 pending: 'Waiting for the seller', accepted: 'Accepted', rejected: 'Declined', booked: 'Booked', cancelled: 'Cancelled',
+                 done: 'Done' };
+
+// A booked viewing whose time has passed has happened: shown as "Done", after the
+// upcoming ones (soonest first), most recent first.
+const isPast = (v) => new Date(v.starts_at) <= new Date();
+const viewingStatus = (v) => (v.status === 'booked' && isPast(v) ? 'done' : v.status);
+const byWhen = (a, b) => (isPast(a) - isPast(b))
+  || (isPast(a) ? new Date(b.starts_at) - new Date(a.starts_at) : new Date(a.starts_at) - new Date(b.starts_at));
 
 const address = (l) => `Blk ${l.block_no} ${title(l.street_name)}`;
 
@@ -41,11 +49,11 @@ export default function DealsPage() {
           {buying.map((l) => (
             <li key={l.listing_id} className="deal">
               <DealHead l={l} />
-              {l.viewings.map((v) => (
+              {[...l.viewings].sort(byWhen).map((v) => (
                 <p key={v.viewing_id} className="deal-row">
-                  <span>Viewing {sgDay(v.starts_at)}, {sgTime(v.starts_at)}</span>
-                  <span className={`pill ${v.status}`}>{STATUS[v.status]}</span>
-                  {v.status === 'booked' && new Date(v.starts_at) > new Date() && (
+                  <span>{isPast(v) ? 'Viewed' : 'Viewing'} {sgDay(v.starts_at)}, {sgTime(v.starts_at)}</span>
+                  <span className={`pill ${viewingStatus(v)}`}>{STATUS[viewingStatus(v)]}</span>
+                  {v.status === 'booked' && !isPast(v) && (
                     <button type="button" className="link danger" onClick={() => act(`/api/viewings/${v.viewing_id}/cancel`)}>Cancel</button>
                   )}
                 </p>
@@ -104,10 +112,11 @@ export default function DealsPage() {
                   </tbody>
                 </table>
               )}
-              {l.viewings.filter((v) => v.status === 'booked').map((v) => (
-                <p key={v.viewing_id} className="deal-row">
-                  <span>{v.buyer} viewing {sgDay(v.starts_at)}, {sgTime(v.starts_at)}</span>
-                  {new Date(v.starts_at) > new Date() && (
+              {l.viewings.filter((v) => v.status === 'booked').sort(byWhen).map((v) => (
+                <p key={v.viewing_id} className={isPast(v) ? 'deal-row past' : 'deal-row'}>
+                  <span>{v.buyer} {isPast(v) ? 'viewed' : 'viewing'} {sgDay(v.starts_at)}, {sgTime(v.starts_at)}</span>
+                  {isPast(v) && <span className="pill done">Done</span>}
+                  {!isPast(v) && (
                     <button type="button" className="link danger" onClick={() => act(`/api/viewings/${v.viewing_id}/cancel`)}>Cancel</button>
                   )}
                 </p>
