@@ -124,6 +124,18 @@ main.wide { max-width: none; padding: 0; }
 .hero h1 { font-size: 2.1rem; margin-bottom: var(--s2); }
 .hero p { color: var(--muted); font-size: 1.1rem; margin: 0; max-width: 60ch; }
 
+/* JevAI: one sentence in, the filters below filled in */
+.jevai { background: var(--paper); padding: var(--s4) var(--s5); position: relative; z-index: 1001; }
+.jevai-form { display: flex; align-items: center; gap: var(--s3); }
+.jevai-label { font-family: var(--heading); font-weight: 600; white-space: nowrap; }
+.jevai-form input { flex: 1; min-width: 0; }
+.jevai-answer { margin: var(--s3) 0 0; padding: var(--s2) var(--s3); background: var(--primary-soft); border-radius: var(--radius-sm); }
+.jevai .problem { margin: var(--s3) 0 0; }
+@media (max-width: 640px) {
+  .jevai-form { flex-wrap: wrap; }
+  .jevai-label { width: 100%; }
+}
+
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3);
   padding: var(--s4) var(--s5); background: var(--paper); border-bottom: 1px solid var(--line);

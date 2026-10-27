@@ -1,7 +1,9 @@
 # RoofLens SG
 
 A decision-support platform for HDB resale buyers in Singapore. It ranks buildings
-by budget, priorities and commute to a chosen workplace, and explains each score. It shows price trends, nearby
+by budget, priorities and commute to a chosen workplace, and explains each score.
+Buyers can also type what they want in one sentence (JevAI): the AI fills in the
+filters, and the database does the ranking. It shows price trends, nearby
 amenities, flats for sale and resident reviews, and lets buyers book viewings and
 make offers.
 

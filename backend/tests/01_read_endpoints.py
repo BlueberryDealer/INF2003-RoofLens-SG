@@ -91,7 +91,33 @@ with TestClient(app) as c:
           [x["month"] for x in tm] == [x["month"] for x in tp] and len(tm) > 100, f"{len(tm)} vs {len(tp)} months")
     check("trend: same medians", all(abs(a["median_price"] - b_["median_price"]) < 0.01 for a, b_ in zip(tm, tp)))
 
-    check("JevAI placeholder -> 501", c.post("/api/search/nl").status_code == 501)
+    # JevAI (POST /api/search/nl): a sentence -> the same filters -> the same ranking.
+    # Works without an API key (rule-based reader); with TYPESAFE_API_KEY, Jev reads it.
+    nl = c.post("/api/search/nl", headers={"X-Session-Id": "test-session-api"},
+                json={"query": "4-room under 650k in Tampines, near MRT, I work at one-north"})
+    nj = nl.json() if nl.status_code == 200 else {}
+    np_ = nj.get("params", {})
+    check("JevAI: sentence read into filters", nl.status_code == 200 and np_.get("flat_type") == "4 ROOM"
+          and np_.get("budget_max") == 650000 and np_.get("towns") == ["TAMPINES"] and np_.get("w_mrt") == 3
+          and np_.get("hub_id") is not None, f"{nj.get('interpreted_by')}: {np_}")
+    form = {k: (",".join(v) if isinstance(v, list) else v) for k, v in np_.items() if v is not None}
+    same = c.get("/api/search/rank", params=form).json()
+    check("JevAI: same ranking as the form with the same filters",
+          [r["block_id"] for r in nj.get("results", [])] == [r["block_id"] for r in same["results"]])
+    check("JevAI: says what it understood and who read it",
+          nj.get("understood", "").startswith("4-room flats up to $650k in Tampines")
+          and nj.get("interpreted_by") in ("jev", "rules"), f"{nj.get('understood')} ({nj.get('interpreted_by')})")
+    kh = c.post("/api/search/nl", json={"query": "yishun"}).json()["params"]
+    kt = c.post("/api/search/nl", json={"query": "near Khatib"}).json()["params"]
+    check("JevAI: a bare town name, and a neighbourhood (Khatib -> its town), are read as the town",
+          kh.get("towns") == ["YISHUN"] and kt.get("towns") == ["YISHUN"], f"{kh.get('towns')} / {kt.get('towns')}")
+    ab = c.post("/api/search/nl", json={"query": "amk or sbw, work at je"}).json()["params"]
+    check("JevAI: short forms (AMK, SBW) read as towns, 'work at JE' as the workplace",
+          sorted(ab.get("towns") or []) == ["ANG MO KIO", "SEMBAWANG"] and ab.get("hub_id") is not None,
+          f"{ab.get('towns')} hub={ab.get('hub_id')}")
+    check("JevAI: empty or too-long sentence refused (422)",
+          c.post("/api/search/nl", json={"query": ""}).status_code == 422
+          and c.post("/api/search/nl", json={"query": "x" * 301}).status_code == 422)
 
     # Commute (migration 028): estimated minutes to a workplace hub.
     hubs = c.get("/api/hubs").json()

@@ -5,4 +5,4 @@ psycopg-pool==3.2.4
 pymongo==4.10.1
 python-dotenv==1.0.1
 PyJWT==2.10.1
-httpx==0.28.1            # used by FastAPI's TestClient in backend/tests
+httpx==0.28.1            # JevAI's call to the Jev API (TypeSafe); also FastAPI's TestClient in backend/tests

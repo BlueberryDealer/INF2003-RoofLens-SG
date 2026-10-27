@@ -82,6 +82,7 @@ own:
 | `APP_PG_PASSWORD`, `APP_MONGO_PASSWORD` | the API's own, least-privilege database accounts |
 | `JWT_SECRET` | signs login tokens. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `DEMO_PASSWORD` | the password of the demo accounts (section 6) |
+| `TYPESAFE_API_KEY` | optional: lets JevAI (section 8) use Jev (TypeSafe AI) to read typed requests. Get a key from the TypeSafe console. Leave it empty to use the built-in keyword rules. |
 
 Leave the other settings as they are. Two of them can be changed if needed:
 
@@ -296,6 +297,7 @@ Open **http://localhost:5173**.
 
 | Page | What you can do |
 |---|---|
+| **Ask JevAI** (top of Search) | Type what you want in one sentence, e.g. "4-room under $600k in Tampines or Bedok, near MRT, I work at one-north". JevAI fills in the filters below and shows what it understood; change any filter to adjust. |
 | **Search** (`/`) | Set a budget, flat type, towns, a workplace to commute to, and what matters to you (price, lease, MRT, schools, hawker centres, parks). You get a ranked list of buildings, each with the reasons for its score, on a list and a map. With a workplace chosen, each result shows its estimated commute by MRT. |
 | **Building** (click a result) | Prices by flat type, 10-year price trend, recent sales, nearby amenities on a map, flats for sale, resident reviews. Logged in, you can watch the building, book a viewing, make an offer or write a review. |
 | **Watchlist** | Buildings you watch, each with a target price and an alert when the building's recent median price reaches it. Saved searches can be run again. |
@@ -318,6 +320,19 @@ Open **http://localhost:5173**.
    and accept an offer. The other offers on that flat are turned down, and its
    upcoming viewings are cancelled, automatically.
 5. Open Insights and explore the market by region, then by town.
+6. Back on Search, type a request into **Ask JevAI**, for example "cheap 5-room in
+   Woodlands, I work in Jurong East". Check the filters it set, then change one.
+
+**How JevAI works.** The AI only fills in the search form; the database still does
+the ranking. With `TYPESAFE_API_KEY` set, Jev (TypeSafe AI) reads the sentence. Jev
+does not write text: it answers fixed questions about it ("which flat type?",
+"does the buyer want to live in Bedok?"), choosing only from the towns, flat types
+and workplaces in the database, so it answers quickly. Only the sentence is sent,
+never your account or your data. Without a key, or if Jev can't be reached, keyword
+rules read it instead. The message under the box says which one was used.
+Common short forms work too (AMK, SBW, CCK, TPY, SK, PGL, YS, WDL, JE, JW, Bt Batok ...).
+Neighbourhood and MRT station names (for example Khatib or Tanah Merah) are
+matched to their town by the database, from the HDB blocks around each station.
 
 **When a database is down,** the website keeps working where it can and shows a
 banner explaining what is unavailable. For example:
@@ -466,6 +481,7 @@ The performance experiments in the report have their own instructions in
 | Search returns nothing, or a building page is empty | A loading step was skipped. Run section 5 again in order (every step is safe to repeat). |
 | The website shows "can't reach the server" | The API is not running. Start it (section 7, terminal 1). |
 | `load_hub_commute: no MRT exits found` | The amenities are not loaded yet. Run section 5.4 from the start. |
+| JevAI says "Read by keyword rules" although a key is set | The key is wrong, or the API can't be reached. The API window logs the reason (`JevAI: Jev unavailable ...`). Search still works. |
 | `backup.py` refuses `BACKUP_DIR` | It points inside the repository. Choose a folder outside it. |
 
 **Stop** (data is kept):

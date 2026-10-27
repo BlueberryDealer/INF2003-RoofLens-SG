@@ -39,6 +39,19 @@ function fromUrl(sp) {
   };
 }
 
+// JevAI's answer (the same parameters /search/rank takes) -> the form's state.
+function fromParams(p) {
+  return {
+    flat_type: p.flat_type || '',
+    budget_min: Number(p.budget_min) || 0,
+    budget_max: Number(p.budget_max) || NO_MAX,
+    min_lease: Number(p.min_lease) || 0,
+    towns: p.towns || [],
+    priorities: PRIORITIES.map(([k]) => k).filter((k) => Number(p[k]) >= 3),
+    hub_id: p.hub_id ? String(p.hub_id) : '',
+  };
+}
+
 function toQuery(c) {
   const q = { budget_max: c.budget_max, min_lease: c.min_lease };
   if (c.flat_type) q.flat_type = c.flat_type;
@@ -62,7 +75,19 @@ export default function SearchPage() {
   const hubs = useApi('/api/hubs');
   const hubName = (id) => (hubs.data || []).find((h) => String(h.hub_id) === String(id))?.name;
   const query = useMemo(() => toQuery(applied), [applied]);
-  const results = useApi('/api/search/rank', { ...query, limit: 30 });
+  // A JevAI answer already holds the ranked results for its filters: show those
+  // instead of asking again (which would also log the search twice). Changing any
+  // filter makes the key differ, and the form's own search takes over.
+  const [nl, setNl] = useState(null);
+  const fromNl = nl !== null && nl.key === JSON.stringify(query);
+  const formResults = useApi(fromNl ? null : '/api/search/rank', { ...query, limit: 30 });
+  const results = fromNl ? { data: nl.data, loading: false, error: null } : formResults;
+  const askJevai = (data) => {
+    const c = fromParams(data.params);
+    setNl({ key: JSON.stringify(toQuery(c)), data });
+    setForm(c);
+    setSp(toQuery(c));
+  };
 
   const [sort, setSort] = useState('match');
   const [active, setActive] = useState(null);
@@ -96,6 +121,7 @@ export default function SearchPage() {
         </div>
         <Skyline />
       </section>
+      <JevaiBox onAnswer={askJevai} answer={fromNl ? nl.data : null} />
       <form className="filter-bar" onSubmit={search} aria-label="Search for resale flats">
         <FilterDropdown label="Location" summary={townSummary} wide>
           <div className="panel-actions">
@@ -239,6 +265,42 @@ export default function SearchPage() {
         </aside>
       </div>
     </div>
+  );
+}
+
+// JevAI: type what you want; the AI fills in the filters below, the database ranks.
+function JevaiBox({ onAnswer, answer }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const ask = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      const { data } = await api('/api/search/nl', { method: 'POST', body: { query: text.trim(), limit: 30 } });
+      onAnswer(data);
+    } catch (err) { setError(friendly(err)); }
+    setBusy(false);
+  };
+  return (
+    <section className="jevai" aria-label="Ask JevAI">
+      <form className="jevai-form" onSubmit={ask}>
+        <label htmlFor="jevai-input" className="jevai-label">Ask JevAI</label>
+        <input id="jevai-input" value={text} onChange={(e) => setText(e.target.value)} minLength={3} maxLength={300} required
+               placeholder="e.g. 4-room under $600k in Tampines or Bedok, near MRT, I work at one-north" />
+        <button type="submit" className="primary" disabled={busy || text.trim().length < 3}>{busy ? 'Reading…' : 'Ask'}</button>
+      </form>
+      <Problem error={error} />
+      {answer && (
+        <p className="jevai-answer" role="status">
+          <strong>JevAI understood:</strong> {answer.understood}{' '}
+          <span className="note">
+            {answer.interpreted_by === 'jev' ? 'Read by Jev.' : 'Read by keyword rules (Jev not connected).'} The
+            filters below are set to match; change any of them to adjust.
+          </span>
+        </p>
+      )}
+    </section>
   );
 }
 
