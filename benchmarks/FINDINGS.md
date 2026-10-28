@@ -155,7 +155,8 @@ Part A.
 
 ## B1. Precomputation, not the document model, explains the speed
 
-First comparison (before indexes), `block_detail` and `trend_10y` with three variants each:
+First comparison (before indexes), `block_detail` and `trend_10y` with three variants each
+(`20261015-143346_Mac_summary.md` for block_detail, `20261015-144342_Mac_summary.md` for trend_10y):
 
 | Workload | pg_silver (live) | pg_gold (precomputed SQL) | MongoDB |
 |---|---|---|---|
@@ -166,7 +167,7 @@ Live vs precomputed differs ~100×; precomputed Postgres vs MongoDB differs ~30%
 With only two variants (live SQL vs MongoDB) this would have looked like
 "MongoDB is 100× faster", which is a different, wrong conclusion.
 
-## B2. Index experiment (`*_index_experiment.md`)
+## B2. Index experiment (`20261015-144911_Mac_index_experiment.md`)
 
 | Step | Index size | block_detail | trend_10y | Plan |
 |---|---|---|---|---|
@@ -180,7 +181,7 @@ With only two variants (live SQL vs MongoDB) this would have looked like
 - Step 3: the covering index answers from the index alone. Needs VACUUM
   (visibility map), otherwise the table is still visited.
 
-## B3. Write cost (`*_write_cost.md`)
+## B3. Write cost (`20261015-145831_Mac_write_cost.md`)
 
 Full reload of 988,657 rows, 3 rounds:
 
@@ -194,7 +195,7 @@ Row-by-row maintenance splits B-tree pages (rows arrive out of key order), givin
 24% larger index; one sorted build packs pages full. Migration 017 adopts
 drop → load → rebuild inside `silver.load_resale()`.
 
-## B4. With indexes, same machine (`*_summary.md`, after `--keep 3`)
+## B4. With indexes, same machine (`20261015-144941_Mac_summary.md`, after `--keep 3`)
 
 | Workload | pg_silver | pg_gold | MongoDB |
 |---|---|---|---|
@@ -207,7 +208,7 @@ drop → load → rebuild inside `silver.load_resale()`.
   SQL and MongoDB.
 - Aggregation: precomputation still wins ~10×, in either database.
 
-## B5. Scale experiment (`*_scale.md`, second run, after the query fix below)
+## B5. Scale experiment (`20261015-162707_Mac_scale.md`, second run, after the query fix below)
 
 Pages = 8 KB pages touched (from EXPLAIN ANALYZE BUFFERS).
 
@@ -236,7 +237,7 @@ Pages = 8 KB pages touched (from EXPLAIN ANALYZE BUFFERS).
 
 ## B6. A non-sargable predicate, found by the scale experiment
 
-The first scale run showed the indexed trend query growing (3.3 → 4.6 → 7.0 ms)
+The first scale run (`20261015-161958_Mac_scale.md`) showed the indexed trend query growing (3.3 → 4.6 → 7.0 ms)
 after its answer had stopped growing. Cause: the filter
 `extract(year FROM sale_month) >= …` is a function of the column, which no B-tree
 on `sale_month` can search, so every year of history was read and discarded.
@@ -289,7 +290,7 @@ Correct = one winner; clean = every client got a real answer, no errors.
   client pass the check before anyone writes.
 - The `EXCLUDE` constraint never allowed a double booking, but it inserts and
   THEN checks, so same-slot buyers wait on each other's uncommitted rows and
-  deadlock (confirmed in two separate runs; not seen on the Linux dev VM, so it
+  deadlock (confirmed in two separate runs, the other being `20261019-002502_Mac_concurrency.md`; not seen on the Linux dev VM, so it
   depends on timing). Correct is not the same as clean.
 - Locking the whole listing is correct and clean but serialises every booking
   of the listing: 19x fewer bookings/s than the slot lock when nobody conflicts.
@@ -342,7 +343,7 @@ Size with indexes: 170 MB unpartitioned, 201 MB partitioned (+18%).
 - **Size +18%:** the primary key and the source-row unique key must include
   `sale_month` (wider entries), plus per-partition overhead (38 tables, 4 index
   trees each).
-- **Decision:** keep partitioning for growth (~25k rows/month) and data
+- **Decision:** keep partitioning for growth (~27k rows a year) and data
   lifecycle (archive/drop a year by DETACH, no DELETE + VACUUM), with hot reads
   served from gold. At this size it is not a speed feature; it would become one
   at tens of millions of rows or data larger than memory.
@@ -382,3 +383,248 @@ including towns summing to their region and regions to the total).
   and the unique index uses `NULLS NOT DISTINCT` (PostgreSQL 15+) so each cell is
   exactly one row (also what `REFRESH ... CONCURRENTLY` requires).
 - Note 2026 is a partial year (to October) in this data.
+
+## B11. A database goes down while the API runs (development run, Linux container)
+
+What users get when one database is unreachable, and whether the API recovers
+without a restart. Measured by hand in a Linux container (test PostgreSQL, 15
+buildings; MongoDB absent, so "MongoDB down" is the only MongoDB state tested).
+The official version is `backend/tests/05_resilience.py`, which stops and starts
+the real containers; run it on the Windows machine for Part A numbers.
+
+| situation | before | now |
+|---|---|---|
+| Postgres down: any request | waits for the pool's default 30 s, then a generic 500 | **503 `database_unavailable` in 3.0 s**, `Retry-After: 5` |
+| Postgres back up | not tested before (without a connection check, a dead pooled connection fails its request) | **works again 12.2 s after the server started, no API restart** |
+| Postgres down at API startup | API refuses to start | starts degraded, health says so, recovers when Postgres comes up |
+| MongoDB down: building page | 503 (whole page broken) | **200 from PostgreSQL**: same document, reviews marked unavailable |
+| MongoDB down: first request / later ones | 3 s each, every time | 4.6 s once (detects outage), then **5 ms** (circuit breaker) |
+| MongoDB down: reviews | 503 after 3 s each | 503 in **2 ms** |
+| MongoDB down: search | answer fine, but each search's log write waits 3 s in the background | logging skipped while MongoDB is down |
+| `/api/health` | an error (500, or 503 for MongoDB) with no detail | per-database status and which features are affected; 503 when not ok |
+
+**Mac, real containers (`backend/tests/05_resilience.py`, 26 Oct 2026): 22/22 checks passed.**
+
+| measured | time |
+|---|---|
+| MongoDB down: first building page (detects the outage, answers from PostgreSQL) | 3,458 ms |
+| MongoDB down: next building page (breaker open) | 6 ms |
+| MongoDB down: reviews -> 503 | 3 ms |
+| MongoDB down: search (logging skipped) | 156 ms |
+| MongoDB back: until `/api/health` is ok | 0.9 s |
+| Postgres down: search -> 503 | 3,009 ms |
+| Postgres back: until search works, no API restart | 5.9 s |
+
+Also checked there: the fallback building page and price trend from PostgreSQL say
+exactly what MongoDB's documents say, and with Postgres down the building page is
+still served from MongoDB.
+
+- **Fail fast, not slow.** A request that cannot succeed should say so quickly:
+  a 30 s hang ties up a server thread and the user. `timeout=3` on the pool and
+  `connect_timeout=3` bound it; the 503 + `Retry-After` tells the client the
+  problem is temporary.
+- **Recovery is the pool's job.** After a restart every pooled connection is
+  dead. `check=ConnectionPool.check_connection` pings each one before lending it
+  (one empty round trip), so dead ones are replaced instead of failing a request.
+  The 6-12 s comes from the pool's exponential reconnect backoff during the
+  outage; a longer outage means a longer last wait (up to the backoff cap).
+- **Two databases give a fallback.** The MongoDB read model is built from
+  PostgreSQL (gold), so when MongoDB is down the same questions can be answered
+  from PostgreSQL. `05_resilience.py` checks the fallback building page and price
+  trend say the same as MongoDB's. The reverse holds for the building page too:
+  with Postgres down it is still served from MongoDB (checked by `05_resilience.py`). Data that exists in only one
+  database (reviews in MongoDB; accounts, listings, offers in PostgreSQL) cannot
+  fall back, and the API says so instead of showing wrong or empty data.
+- **Circuit breaker.** Without it every MongoDB call during an outage waits the
+  full 3 s server-selection timeout. After one failure the API skips MongoDB for
+  15 s, then tries again; `/api/health` pings for real, so recovery is noticed at
+  once.
+- **No partial writes.** A connection lost mid-request aborts the transaction:
+  PostgreSQL rolls it back, so a booking or offer is either fully saved or not at
+  all. Deleting an account writes MongoDB first and PostgreSQL only if that
+  succeeded, and is refused up front while MongoDB is known to be down.
+
+## B12. Backup, restore and point-in-time recovery (development run, Linux, small test database)
+
+Scripts in `scripts/admin/` (`backup.py`, `restore_check.py`, `pitr_drill.py`), run
+here against a 24 MB test database (19,583 rows), so the times show the mechanism,
+not the cost at full size; run them on the full database for the report.
+
+| drill | result |
+|---|---|
+| `backup.py`: pg_dump (one snapshot) + base backup + manifest | 3.9 s; row counts identical before and after the dump ("exact") |
+| `restore_check.py`: restore into a separate database, compare every table | 37 tables, 19,583 rows, all match; copy dropped afterwards |
+| ... with one count in the manifest altered | reported: `app.listing: backup 22, restored 21`; exit code 1 |
+| `--into-live` with `pg_restore --clean --single-transaction` (first design) | **failed** (cannot drop constraints inherited by the yearly partitions) and **rolled back completely**: live data unchanged |
+| `--into-live`, final design: restore into a new database, verify, swap names | live replaced in 1.7 s, the swap itself 0.1 s; a row written after the backup is gone, as it should be; old database kept for rollback; the API role is still refused on `bronze` |
+| `pitr_drill.py`: DELETE a seller's 4 listings (cascading 10 viewings, 9 offers) | recovered to the second before: `recovery stopping before commit of transaction 62602`; 3 WAL segments replayed; all 23 rows back; time to recover 1.7 s |
+| ... with the recovery forced to fail after the DELETE | rows put back from the safety copy; recovery server stopped and removed |
+| retention (`--keep 1`) | old dumps, old base backups and 9 of 14 archived WAL segments removed |
+
+**Mac, full database (26 Oct 2026; Postgres emulated on Apple silicon):**
+
+| drill | result |
+|---|---|
+| `restore_check.py` | Postgres: 37 tables/views, **2,193,046 rows**, restored into a separate database in 26.2 s (4 parallel jobs), all counts match; MongoDB: 5 collections, 15,835 documents in 0.5 s, all match; 0 review summaries out of step; 27.2 s in total |
+| `pitr_drill.py` | base backup 8.7 s; DELETE of the demo seller's 3 listings (cascading 9 viewings, 9 offers); recovery replayed 3 WAL segments and stopped "before commit of transaction 188853" in 3.9 s; rows copied back in 0.8 s; **time to recover 4.7 s**, all 400 listings back |
+
+- **Logical vs physical backups.** `pg_dump` is portable and selective (any
+  Postgres 16+, one table at a time) but a restore rebuilds every index. A base
+  backup plus archived WAL restores the exact files and can be rolled forward to
+  any second, but only to the same major version. We keep both.
+- **Recovery point objective (RPO) and recovery time objective (RTO).** With WAL
+  archiving and `archive_timeout = 60`, losing the whole server loses at most
+  ~60 s of commits (versus up to a day with nightly dumps alone). For a bad
+  statement the recovery point is exact: the transaction before it.
+- **Undo one mistake, keep everything else.** Restoring the whole database to
+  before an accidental DELETE would also undo every booking made since. The drill
+  restores a separate copy to that second and copies back only the lost rows, in
+  one transaction (all or nothing; constraints stay on, so a conflicting booking
+  made since would make it fail cleanly rather than double-book).
+- **Atomic DDL is the safety net.** The failed first design of `--into-live` is the
+  best demonstration of rollback in the project: a restore that died halfway
+  through dropping and recreating the schema left the live database
+  exactly as it was, because PostgreSQL runs DDL inside transactions.
+- **A backup is only proven by restoring it.** `restore_check.py` is the drill to
+  run after every backup: it restores next to the live data and compares counts,
+  without touching the live data.
+- **MongoDB.** `mongodump` of the app database; the read-model collections can
+  also be regenerated from Postgres (`sync_mongo.py`), so only `reviews` and
+  `search_events` truly depend on the MongoDB backup. A plain database dump is not
+  a single snapshot (unlike `pg_dump`); the review reconciliation repairs any
+  summary that was dumped at a different moment from its reviews.
+
+## B13. Yearly bulk load
+
+`scripts/admin/load_year.py` + `silver.load_resale_year()` (migration 027), and
+`benchmarks/bulk_load.py`.
+
+**Mac, full database (26 Oct 2026; `20261026-210614_Mac_bulk_load.md`, 988,657 sales):**
+
+`load_year.py 2025` on the real data: **25,084 rows loaded, 0 quarantined, 25,084
+replaced**; backup 14.8 s, validate + stage + swap **0.6 s**, VACUUM 0.1 s, gold
+refresh (concurrently) 29.0 s, MongoDB sync 3.3 s (all counts match): 47.7 s in
+all, with the app serving throughout. Every real HDB row passes the validation.
+
+| inserting one year (25,084 rows) | rows/s | time for the year |
+|---|---|---|
+| row by row, autocommit (timed on 2,000) | 6,797 | 3.7 s |
+| row by row, one transaction | 8,868 | 2.8 s |
+| executemany (pipelined) | 132,931 | 0.2 s |
+| multi-row VALUES, 1,000 per statement | 83,463 | 0.3 s |
+| **COPY** | **614,540** | **0.04 s** |
+
+| while a reader queries every 20 ms | operation took | longest a reader waited |
+|---|---|---|
+| full reload `silver.load_resale()` | 27.9 s | **27,708 ms** (the whole reload) |
+| yearly load `silver.load_resale_year(2025)` | 0.6 s | **23 ms** |
+| `gold.refresh()` | 27.4 s | 7,116 ms |
+| `gold.refresh(true)` (CONCURRENTLY) | 27.9 s | **19 ms** |
+
+- **COPY is 69x faster than row-by-row INSERTs in one transaction, 90x faster
+  than autocommitted ones.** Autocommit cost little extra here (6,797 vs 8,868
+  rows/s): on this machine the per-row round trip, not the per-commit WAL flush,
+  is the cost. Removing round trips is what wins: pipelining alone (executemany)
+  is 15x, and COPY also skips per-statement parsing and planning.
+- **Adding a year: 47x less work (0.6 s vs 27.9 s) and 1,200x shorter worst
+  wait for users (23 ms vs 27.7 s).** The full reload holds an ACCESS EXCLUSIVE
+  lock from its TRUNCATE to its commit, so a building page simply hangs for the
+  whole reload. The yearly load locks only for the DETACH/ATTACH swap.
+- **CONCURRENTLY costs almost nothing here** (27.9 vs 27.4 s) and cuts the worst
+  wait from 7.1 s to 19 ms, because the cost is computing the views, not
+  applying them. The blocking refresh's 7.1 s is the cube's own rebuild (B10
+  measured 7.1 s): readers of a view wait only while that view is refreshed.
+
+**Development run (Linux, small test database): corrupted data, tested with a planted file** (2025: the 720 rows of 2024 plus
+6 corrupt rows and one new building):
+
+| file | result |
+|---|---|
+| 3 % of rows have price "N/A" | **refused**: "24 of 720 rows for 2025 failed validation (more than 1 %): 24 x price is not a number. Nothing was changed." No row, reject record or dimension added |
+| 6 corrupt rows (0.8 %): price "abc", month "2025/03", storey "10-12", area 0, lease "19xx", a street under the wrong town | **721 loaded, 6 quarantined** in `silver.resale_reject`, each with its reason and the raw values; the new building's street created; sale ids continue the shared sequence |
+| the same file again (a corrected re-delivery) | 721 replaced, totals unchanged, quarantine replaced (not duplicated) |
+| no backup possible (MongoDB unreachable) | stopped before loading anything |
+
+Two bugs the tests found, both fixed before release:
+- **One bad row quarantined its whole street.** The first version flagged every
+  row of a street listed under two towns in the load, so a single misfiled row
+  took 240 good rows with it (and the 1 % guard refused the file). Now a known
+  street keeps its town and only contradicting rows go; for a new street the most
+  common town wins.
+- **ATTACH built two indexes while holding its lock.** It adopts a partition's
+  existing index only if it matches; for the primary key and unique constraint
+  that means a CONSTRAINT, not a plain unique index. Now the stage gets the real
+  constraints, the partition ends with exactly the 4 indexes of the main table,
+  and the swap builds nothing.
+
+
+- **Why validate before casting.** A cast error (`'abc'::numeric`) aborts the
+  statement, and with it the whole load. Testing each value against a pattern
+  first (inside one `CASE`, which evaluates in order) turns errors into reasons.
+- **Why a threshold.** A handful of bad rows is data entry; hundreds usually
+  mean HDB changed the file format. Loading the 97 % that parse would hide that.
+- **Why stage, then swap.** Readers never see a half-loaded year; the index
+  builds and constraint checks happen on a table nobody reads; the swap is one
+  catalogue change. With `lock_timeout = 5 s` the swap gives up (and rolls back)
+  instead of waiting behind a long query, which would make every later reader
+  queue behind the swap.
+- **Partitioning's real benefit.** B9 found partitioning is not a speed feature
+  at our size. This is what it is for: a year is a unit that can be replaced,
+  detached or archived as one object, without touching the other 37.
+
+## B14. Design evidence for the report (`benchmarks/report_evidence.py`, Mac, full data)
+
+`20261026-211300_Mac_report_evidence.md` (sections A-E) and
+`20261026-211732_Mac_report_evidence.md` (D and F re-run with the internal
+fan-out and a 1M-row join). Plans included in the files.
+
+**A. Functional dependencies on all 988,657 raw rows.** street -> town: 0 streets
+in two towns (so the town is stored once per street). (street, block) does NOT
+determine the lease start: 3 addresses have two (rebuilt blocks), so a building's
+key is (street, block, lease year). Flat model and flat type are independent
+(10 models occur with several types, 5 types with several models). The published
+remaining lease equals 99 - (sale year - lease year) on every row but 1, so it is
+derived and not stored. Every silver/app table's candidate keys are listed; each
+non-key attribute depends on a whole key and nothing else (BCNF).
+
+**B. Redundant links.** Of 25 foreign keys, only two have another path to the same
+table: offer.buyer_id and viewing.buyer_id -> app_user, besides offer/viewing ->
+listing -> seller. They reach different people (buyer vs seller): different facts,
+not redundancy.
+
+**C. Showcase queries (EXPLAIN ANALYZE).** ranking `gold.rank_blocks()` 48 ms
+(window functions, PostGIS index scans, memoize); comparable sales 22.5 s for
+49,172 sales (self-join on ranges + per-sale median; hence precomputed in gold);
+OLAP cube 7.0 s for 6,909 cells (12 grouping sets in one pass, parallel scan).
+
+**D. B+-trees (pageinspect).** One index on all 988,657 sales: height 3, 2,714
+pages, internal fan-out 284, 364 keys per leaf (root fan-out only 10: it needs
+just as many entries as there are internal pages). 3 levels hold up to
+284 x 284 x 364 = ~29 million keys, so a lookup reads 3 index pages up to ~29M
+sales. A yearly partition's index (25,084 rows) has height 2, but there are 38 of
+them: a query without a date filter descends 38 trees (~76 pages) instead of one
+(3 pages). That is the mechanism behind B9's per-building slowdown.
+
+**E. Hash index vs B+-tree, same 988,657 keys.**
+
+| | B+-tree | hash |
+|---|---|---|
+| build | 0.26 s | 0.69 s |
+| size | 22.2 MB | 33.6 MB |
+| equality lookup (median, round trip) | 119 µs | 119 µs |
+| range BETWEEN x AND x+1000 | 0.13 ms (index-only scan) | 83.85 ms (parallel seq scan) |
+| ORDER BY ... LIMIT 10 | 0.02 ms | 91.63 ms |
+
+Equal on `=`, never better, bigger and slower to build, useless for ranges and
+ordering: so no hash indexes in the project.
+
+**F. Join algorithms (JIT off for the forced plans).**
+
+| query | planner's choice | hash join | merge join | nested loop |
+|---|---|---|---|---|
+| all ~1M sales by town | **hash, 246.5 ms** | 249.0 | 276.5 | 381.1 |
+| one street's sales (filter not on the join key) | **nested loop, 9.0 ms** | 81.4 | 201.7 | 9.2 |
+
+The cost-based planner picked the fastest method both times: hash join when every
+row must be joined (each input read once), nested loop with index lookups when one
+side is small (9x faster than hash, 22x faster than merge, which must sort).

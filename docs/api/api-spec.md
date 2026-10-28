@@ -5,9 +5,6 @@ This is the contract between the API and the databases. Every endpoint lists the
 because the marking rewards database work shown through the app (FAQ Q3: "the
 front-end is able to demonstrate the database functions").
 
-Read section 1 before writing any code: it lists the rules that keep the demo
-safe and the report honest.
-
 ## 1. Ground rules
 
 1. **The database does the work.** Ranking, medians, distances, validation and
@@ -73,7 +70,7 @@ After responding, log the search (section 6, `source: "form"`).
 functions (percent rank) for scoring; comparable-sales premium; PostGIS
 nearest-amenity distances precomputed in gold.
 
-### `POST /api/search/nl` (JevAI, built later by Mowli)
+### `POST /api/search/nl` (JevAI)
 Body `{ "query": "4-room under 600k near MRT, good schools" }`. Returns
 `{ "params": {...same fields as /search/rank...}, "results": [...] }`.
 The model only produces `params` (validated against the same schema); results

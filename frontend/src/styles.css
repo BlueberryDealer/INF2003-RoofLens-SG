@@ -124,6 +124,18 @@ main.wide { max-width: none; padding: 0; }
 .hero h1 { font-size: 2.1rem; margin-bottom: var(--s2); }
 .hero p { color: var(--muted); font-size: 1.1rem; margin: 0; max-width: 60ch; }
 
+/* JevAI: one sentence in, the filters below filled in */
+.jevai { background: var(--paper); padding: var(--s4) var(--s5); position: relative; z-index: 1001; }
+.jevai-form { display: flex; align-items: center; gap: var(--s3); }
+.jevai-label { font-family: var(--heading); font-weight: 600; white-space: nowrap; }
+.jevai-form input { flex: 1; min-width: 0; }
+.jevai-answer { margin: var(--s3) 0 0; padding: var(--s2) var(--s3); background: var(--primary-soft); border-radius: var(--radius-sm); }
+.jevai .problem { margin: var(--s3) 0 0; }
+@media (max-width: 640px) {
+  .jevai-form { flex-wrap: wrap; }
+  .jevai-label { width: 100%; }
+}
+
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3);
   padding: var(--s4) var(--s5); background: var(--paper); border-bottom: 1px solid var(--line);
@@ -153,6 +165,21 @@ main.wide { max-width: none; padding: 0; }
 .filter-actions { display: flex; align-items: center; gap: var(--s3); }
 .filter-actions .primary { padding-left: var(--s6); padding-right: var(--s6); }
 .filter-panel.right { left: auto; right: 0; }
+
+/* "More filters" panel */
+.filter-panel:has(.more-filters) { width: min(1000px, calc(100vw - 48px)); max-height: min(85vh, 760px); }
+.more-filters { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: var(--s4) var(--s6); }
+.more-filters fieldset { border: 0; padding: 0; margin: 0 0 var(--s3); }
+.more-filters legend { font-weight: 700; margin-bottom: var(--s2); }
+.more-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--s6); align-content: start; }
+.more-col .span2 { grid-column: 1 / -1; }
+.area-range { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+.school-list { list-style: none; margin: var(--s1) 0 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.chosen { display: flex; align-items: center; gap: var(--s3); }
+.radio-row { display: flex; gap: var(--s4); margin-top: var(--s2); }
+.more-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; gap: var(--s3);
+  border-top: 1px solid var(--line); padding-top: var(--s3); }
+@media (max-width: 760px) { .more-filters, .more-col { grid-template-columns: 1fr; } }
 
 /* price range: minimum and maximum side by side */
 .price-range { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); min-width: 300px; }
@@ -359,7 +386,8 @@ table.data td { border-bottom: 1px solid var(--line); padding: var(--s2); }
         background: var(--primary-soft); color: var(--primary); }
 .pill.under_offer, .pill.pending { background: #fff4dc; color: #8a5a00; }
 .pill.accepted, .pill.sold, .pill.booked { background: #e3f5ec; color: var(--good); }
-.pill.rejected, .pill.withdrawn, .pill.cancelled { background: #f1f3f7; color: var(--muted); }
+.pill.rejected, .pill.withdrawn, .pill.cancelled, .pill.done { background: #f1f3f7; color: var(--muted); }
+.deal-row.past > span:first-child { color: var(--muted); }
 .slot-picker { border-top: 1px dashed var(--line); padding-top: var(--s3); }
 .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--s2); margin-bottom: var(--s3); }
 .slots button { padding: var(--s2) 0; text-align: center; }
@@ -405,3 +433,8 @@ table.data td { border-bottom: 1px solid var(--line); padding: var(--s2); }
 .chart-tip { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--s2) var(--s3);
              box-shadow: var(--shadow); font-size: 0.9rem; }
 @media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Outage banner (components/StatusBanner.jsx) */
+.status-banner { display: flex; gap: var(--s3); align-items: center; justify-content: center; flex-wrap: wrap;
+  padding: var(--s2) var(--s3); background: #fff4db; border-bottom: 1px solid #f0d58c; color: #5c4400; font-size: 0.95rem; }
+.status-banner .link { color: inherit; text-decoration: underline; }

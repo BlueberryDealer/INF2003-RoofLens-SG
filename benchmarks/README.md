@@ -133,6 +133,17 @@ make it a fair three-way comparison.)
    type -> by year, plus a slice and a dice) through the API's own code, from
    the cube and live from the sales, checks every answer is identical, and
    reports both times plus the cube's build time and size.
+7. **Bulk loading** (`bulk_load.py`): (1) one year of rows inserted five ways:
+   row by row with autocommit, row by row in one transaction, `executemany`,
+   multi-row `VALUES`, and `COPY`; (2) adding a year the old way (full reload)
+   and the new way (`silver.load_resale_year`, migration 027) while a second
+   connection reads one building's sales every 20 ms, reporting the longest
+   wait; (3) `gold.refresh()` blocking vs `CONCURRENTLY` with a reader on the
+   market cube. Rebuilds the same data from bronze; run `sync_mongo.py` after.
+8. **Resilience and recovery** (`backend/tests/05_resilience.py`,
+   `scripts/admin/restore_check.py`, `scripts/admin/pitr_drill.py`): database
+   outages while the API runs, restore drills and point-in-time recovery
+   (FINDINGS B11, B12).
 
 ## Moving the data to the Windows PC
 

@@ -13,16 +13,20 @@ The API calls these from /api/search/* (logging) and /api/analytics/* (reading).
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Callable
 
 from pymongo.database import Database
+from pymongo.errors import ConnectionFailure
 
 BUDGET_BANDS = [0, 400_000, 500_000, 600_000, 700_000, 800_000, 1_000_000]
 
 
 def log_search(db: Database, *, session_id: str, user_id: int | None, source: str,
-               filters: dict, results_count: int, latency_ms: float) -> None:
+               filters: dict, results_count: int, latency_ms: float,
+               on_unreachable: Callable[[Exception], None] | None = None) -> None:
     """Record one search. Call it AFTER the response is built; a logging failure
-    must never fail the search itself, so errors are swallowed here."""
+    must never fail the search itself, so errors are swallowed here.
+    on_unreachable: told when MongoDB cannot be reached (the API's circuit breaker)."""
     try:
         db.search_events.insert_one({
             "ts": datetime.now(timezone.utc),
@@ -32,6 +36,9 @@ def log_search(db: Database, *, session_id: str, user_id: int | None, source: st
             "results_count": int(results_count),
             "latency_ms": float(latency_ms),
         })
+    except ConnectionFailure as e:
+        if on_unreachable:
+            on_unreachable(e)
     except Exception:                                  # noqa: BLE001 - logging is best-effort
         pass
 

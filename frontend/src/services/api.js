@@ -3,6 +3,8 @@
 // - Sends a per-browser session id, used to group search events in MongoDB.
 // - Times each call, so panels can show which database answered and how fast.
 // - Turns the API's {error, detail} bodies into Error objects with a readable message.
+// - When a database is unreachable (HTTP 503) or the server can't be reached at all,
+//   fires a 'rooflens:outage' event so the status banner re-checks /api/health.
 
 const TOKEN_KEY = 'rooflens.token';
 const SESSION_KEY = 'rooflens.session';
@@ -50,8 +52,15 @@ const FRIENDLY = {
   offer_amount_positive: 'The offer must be more than 0.',
 };
 
+export const OUTAGE_EVENT = 'rooflens:outage';
+const reportOutage = () => window.dispatchEvent(new Event(OUTAGE_EVENT));
+
 export function friendly(err) {
   if (!(err instanceof ApiError)) return 'Something went wrong. Check your connection and try again.';
+  if (err.code === 'network') return 'Can’t reach RoofLens right now. Check your connection and try again.';
+  if (err.code === 'database_unavailable' || err.code === 'query_timeout') {
+    return 'This part of RoofLens is temporarily unavailable. Please try again in a moment.';
+  }
   const key = Object.keys(FRIENDLY).find((k) => err.message.includes(k));
   if (key) return FRIENDLY[key];
   if (err.code === 'try_again') return 'Lots of people are doing this right now. Please try again.';
@@ -72,9 +81,20 @@ export async function api(path, { method = 'GET', body, params } = {}) {
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   const t0 = performance.now();
-  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    reportOutage();                       // the API server itself is unreachable
+    throw new ApiError(0, 'network', 'network error');
+  }
   const ms = performance.now() - t0;
   const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, data?.error, data?.detail ?? res.statusText);
-  return { data, ms };
+  if (!res.ok) {
+    if (res.status === 503 || res.status === 502 || res.status === 504) reportOutage();
+    throw new ApiError(res.status, data?.error ?? (res.status >= 502 ? 'database_unavailable' : undefined),
+                       data?.detail ?? res.statusText);
+  }
+  // Tells which database answered when MongoDB was down and Postgres stood in.
+  return { data, ms, source: res.headers.get('X-Data-Source') };
 }

@@ -2,7 +2,7 @@
 --
 -- The prof's feedback: "tables should partition into sub-tables as they get big".
 -- The fact table holds every HDB resale since 1990 (~1M rows) and grows by
--- ~25,000 rows a month. Declarative RANGE partitioning on sale_month makes it a
+-- ~27,000 rows a year (~2,000 a month). Declarative RANGE partitioning on sale_month makes it a
 -- PARENT table with no rows of its own and one CHILD table per year
 -- (silver.resale_transaction_y1990 ... _y2027). Queries keep using the parent
 -- name; Postgres routes each row to its year and, when a query says which

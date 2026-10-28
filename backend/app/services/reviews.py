@@ -162,7 +162,7 @@ def delete_review(client: MongoClient, db: Database, *, user_id: int, review_id:
 
 
 def delete_user_reviews(client: MongoClient, db: Database, *, user_id: int) -> int:
-    """All of a user's reviews, in ONE transaction (account deletion, api-spec section 4).
+    """All of a user's reviews, in ONE transaction (account deletion).
     Call this BEFORE deleting the user in Postgres. Returns how many were deleted."""
     def txn(s):
         mine = list(db.reviews.find({"user_id": int(user_id)}, {"block_id": 1, "rating": 1}, session=s))

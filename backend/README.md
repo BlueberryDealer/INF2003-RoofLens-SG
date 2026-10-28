@@ -1,8 +1,9 @@
 # RoofLens SG API (FastAPI)
 
 Thin layer over the databases: the ranking, validation, privileges and
-row-level security all live in PostgreSQL and MongoDB. Contract:
-`docs/api/api-spec.md`.
+row-level security all live in PostgreSQL and MongoDB. Every endpoint, with
+its parameters and responses, is listed at http://localhost:8000/docs while the
+API runs.
 
 ## Run
 
@@ -31,6 +32,7 @@ Open http://localhost:8000/docs for interactive documentation (try every endpoin
 | `app/auth.py` | login tokens; `current_user` / `optional_user` dependencies |
 | `app/api/*.py` | routes (search, buildings, …) |
 | `app/services/*.py` | MongoDB reference code: reviews (transactions), analytics (pipelines) |
+| `app/services/jevai.py` | JevAI: a typed sentence → the search filters (Jev by TypeSafe AI, or keyword rules without a key) |
 
 ## Tests
 

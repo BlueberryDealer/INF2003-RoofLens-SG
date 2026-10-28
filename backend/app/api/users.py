@@ -1,11 +1,9 @@
-"""Accounts, watchlist and saved searches: CRUD on Postgres' `app` schema (api-spec section 4).
+"""Accounts, watchlist and saved searches: CRUD on Postgres' `app` schema.
 
 Everything a logged-in user touches runs inside postgres.as_user(user_id), so
 Postgres' row-level security (migration 018) decides which rows exist for this
 request. The queries below still say WHERE user_id = ... where it reads clearly,
 but they would be safe without it: that is the point of doing it in the database.
-
-What each endpoint demonstrates is listed in docs/api/api-spec.md, section 8.
 """
 
 from __future__ import annotations
@@ -101,7 +99,7 @@ def update_me(body: MeUpdate, user_id: int = Depends(current_user)):
                             "RETURNING user_id, email, display_name", (body.display_name, user_id)).fetchone()
 
 
-@router.delete("/me", status_code=204)
+@router.delete("/me", status_code=204, dependencies=[Depends(mongo.require)])
 def delete_me(user_id: int = Depends(current_user)):
     """Deleting an account spans BOTH databases. MongoDB first (all the user's
     reviews, in one transaction, keeping building summaries correct); only if that

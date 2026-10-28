@@ -5,7 +5,7 @@ Passwords never reach Python's comparison logic: Postgres checks them
 hands out a signed token (JWT) that carries only the user id and an expiry.
 The browser sends it back as  Authorization: Bearer <token>.
 
-Rule 6 (mongodb-design.md) / api-spec rule 5: the user id ALWAYS comes from
+Rule 6 (mongodb-design.md): the user id ALWAYS comes from
 this token, never from a request body, so nobody can act as another user by
 editing a JSON field.
 """

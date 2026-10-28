@@ -1,4 +1,4 @@
-"""Reviews and analytics: MongoDB (api-spec sections 5 and 6).
+"""Reviews and analytics: MongoDB.
 
 The endpoints are thin: app/services/reviews.py does each write as one
 multi-document transaction, app/services/analytics.py runs the pipelines.
@@ -19,7 +19,9 @@ from app.auth import current_user
 from app.db import mongo
 from app.services import analytics, reviews
 
-router = APIRouter(prefix="/api", tags=["reviews & analytics"])
+# Reviews and analytics live only in MongoDB: while it is known to be down, answer
+# 503 at once instead of waiting 3 s per request (circuit breaker, app/db/mongo.py).
+router = APIRouter(prefix="/api", tags=["reviews & analytics"], dependencies=[Depends(mongo.require)])
 
 
 class ReviewIn(BaseModel):
