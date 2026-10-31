@@ -56,6 +56,8 @@ with TestClient(app) as c:
     status_is("login ok", c.post("/api/auth/login", json={"email": "Ann@Api.Test", "password": ANN["password"]}), 200)
     status_is("no token -> 401", c.get("/api/me"), 401)
     status_is("forged token -> 401", c.get("/api/me", headers={"Authorization": "Bearer a.b.c"}), 401)
+    status_is("public page with an expired or forged token -> 200 as a visitor",
+              c.get("/api/listings", headers={"Authorization": "Bearer a.b.c"}), 200)
     r = c.patch("/api/me", headers=A, json={"display_name": "Ann Tan"})
     check("update display name", r.status_code == 200 and r.json().get("display_name") == "Ann Tan")
 

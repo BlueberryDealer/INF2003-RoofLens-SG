@@ -143,7 +143,6 @@ ensureCollection('amenities', {
       level:      { enum: ['primary', 'secondary', 'junior_college', 'mixed', 'centralised_institute'] },
       has_primary: { bsonType: 'bool' },                                                 // school
       postal_code: { bsonType: 'string', pattern: '^[0-9]{6}$' },                        // school
-      ccas:       { bsonType: 'array', items: { bsonType: 'string' } },                  // school (future)
       programmes: { bsonType: 'array', items: { bsonType: 'string' } },                  // clinic (CHAS, CDMP ...)
       status:     { bsonType: 'string' },                                                // hawker
       is_open:    { bsonType: 'bool' },                                                  // hawker

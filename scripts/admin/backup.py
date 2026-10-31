@@ -92,8 +92,8 @@ def main() -> None:
     if not a.skip_mongo:
         with step("mongodb: mongodump", t):
             with (out / "mongodb.archive").open("wb") as f:
-                dexec(MONGO, f'mongodump -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" '
-                             f'--authenticationDatabase admin --db "$MONGO_INITDB_DATABASE" --archive --gzip --quiet',
+                dexec(MONGO, 'mongodump -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" '
+                             '--authenticationDatabase admin --db "$MONGO_INITDB_DATABASE" --archive --gzip --quiet',
                       stdout=f)
         manifest["mongodb"] = {"file": "mongodb.archive", "bytes": (out / "mongodb.archive").stat().st_size,
                                "sha256": sha256(out / "mongodb.archive"), "counts": json.loads(mongo_eval(MONGO_COUNTS))}

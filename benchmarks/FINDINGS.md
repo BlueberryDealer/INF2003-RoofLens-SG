@@ -592,7 +592,8 @@ table: offer.buyer_id and viewing.buyer_id -> app_user, besides offer/viewing ->
 listing -> seller. They reach different people (buyer vs seller): different facts,
 not redundancy.
 
-**C. Showcase queries (EXPLAIN ANALYZE).** ranking `gold.rank_blocks()` 48 ms
+**C. Showcase queries (EXPLAIN ANALYZE).** ranking `gold.rank_blocks()` 48 ms (91 ms after migrations
+028-030 added commute, 3 amenity factors and 4 filters: `20261028-003245_Mac_report_evidence.md`)
 (window functions, PostGIS index scans, memoize); comparable sales 22.5 s for
 49,172 sales (self-join on ranges + per-sale median; hence precomputed in gold);
 OLAP cube 7.0 s for 6,909 cells (12 grouping sets in one pass, parallel scan).

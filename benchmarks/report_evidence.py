@@ -25,7 +25,6 @@ Results: benchmarks/results/<time>_<host>_report_evidence.md (plans included).
 
 from __future__ import annotations
 
-import random
 import re
 import socket
 import sys
@@ -179,7 +178,6 @@ def btrees(conn) -> None:
     conn.execute("CREATE EXTENSION IF NOT EXISTS pageinspect")
     conn.execute("CREATE SCHEMA IF NOT EXISTS bench_ev")
     conn.execute("DROP TABLE IF EXISTS bench_ev.sales")
-    t0 = time.perf_counter()
     conn.execute("""CREATE TABLE bench_ev.sales AS SELECT txn_id, block_id, sale_month, resale_price
                     FROM silver.resale_transaction""")
     conn.execute("CREATE INDEX sales_btree ON bench_ev.sales USING btree (txn_id)")
@@ -195,7 +193,7 @@ def btrees(conn) -> None:
     for name, what in idx:
         if one(conn, "SELECT to_regclass(%s) IS NULL", (name,)):
             continue
-        rows = one(conn, f"SELECT reltuples::bigint FROM pg_class WHERE oid = %s::regclass", (name,))
+        rows = one(conn, "SELECT reltuples::bigint FROM pg_class WHERE oid = %s::regclass", (name,))
         pages = one(conn, "SELECT relpages FROM pg_class WHERE oid = %s::regclass", (name,))
         root, level = conn.execute("SELECT root, level FROM bt_metap(%s)", (name,)).fetchone()
         fan = one(conn, "SELECT live_items FROM bt_page_stats(%s, %s)", (name, root))

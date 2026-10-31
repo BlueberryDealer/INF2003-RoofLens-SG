@@ -19,7 +19,9 @@ export default function FilterDropdown({ label, summary, children, wide = false,
   return (
     <div className={plain ? 'filter plain' : 'filter'} ref={ref}>
       {label && <span className="filter-label">{label}</span>}
+      {/* Screen readers hear the label too ("Lease left: Any"), not only the current value. */}
       <button type="button" className={`filter-button${open ? ' open' : ''}${plain ? ' plain' : ''}`} aria-expanded={open}
+              aria-label={label && typeof summary === 'string' ? `${label}: ${summary}` : undefined}
               onClick={() => setOpen((o) => !o)}>
         <span>{summary}</span>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>

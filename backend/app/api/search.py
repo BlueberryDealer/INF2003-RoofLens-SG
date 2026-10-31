@@ -53,8 +53,8 @@ def rank(
                                                                  "2 = 6-10, ... 6 = 26-30, 7 = above 30"),
     area_min: float | None = Query(None, ge=20, le=300, description="minimum median floor area, sqm"),
     area_max: float | None = Query(None, ge=20, le=300, description="maximum median floor area, sqm"),
-    school_id: int | None = Query(None, ge=1, description="a primary school (GET /api/schools)"),
-    school_km: int = Query(1, ge=1, le=2, description="within 1 km or 2 km of school_id"),
+    school: str | None = Query(None, max_length=200, description="a primary school's school_key (GET /api/schools)"),
+    school_km: int = Query(1, ge=1, le=2, description="within 1 km or 2 km of the school"),
     for_sale: bool = Query(False, description="only flats listed for sale now"),
     limit: int = Query(20, ge=1, le=100),
     user_id: int | None = Depends(optional_user),
@@ -84,12 +84,12 @@ def rank(
               "w_schools": w_schools, "w_food": w_food, "w_green": w_green, "w_lease": w_lease,
               "w_clinic": w_clinic, "w_preschool": w_preschool, "w_supermarket": w_supermarket,
               "floor_bands": bands or None, "area_min": area_min, "area_max": area_max,
-              "school_id": school_id, "school_m": school_km * 1000, "for_sale": for_sale,
+              "school": school, "school_m": school_km * 1000, "for_sale": for_sale,
               "limit": limit}
     return run_rank(params, background, user_id, x_session_id, source="form")
 
 
-MORE_FILTERS = {"floor_bands": None, "area_min": None, "area_max": None, "school_id": None, "school_m": 1000,
+MORE_FILTERS = {"floor_bands": None, "area_min": None, "area_max": None, "school": None, "school_m": 1000,
                 "for_sale": False, "w_clinic": 1.0, "w_preschool": 1.0, "w_supermarket": 1.0}
 
 
@@ -103,9 +103,14 @@ def run_rank(params: dict, background: BackgroundTasks, user_id: int | None, ses
                 "SELECT 1 FROM silver.employment_hub WHERE hub_id = %s", (params["hub_id"],)).fetchone():
             raise HTTPException(status_code=400, detail=f"unknown hub_id {params['hub_id']} (see GET /api/hubs)")
         params = {**MORE_FILTERS, **params}
-        if params["school_id"] is not None and not conn.execute(
-                "SELECT 1 FROM silver.v_primary_school WHERE school_id = %s", (params["school_id"],)).fetchone():
-            raise HTTPException(status_code=400, detail=f"unknown school_id {params['school_id']} (see GET /api/schools)")
+        # The school arrives as its stable key (migration 033); amenity ids change on every reload.
+        school_id = None
+        if params["school"] is not None:
+            row = conn.execute("SELECT school_id FROM silver.v_primary_school WHERE school_key = %s",
+                               (params["school"],)).fetchone()
+            if not row:
+                raise HTTPException(status_code=400, detail="unknown school (see GET /api/schools)")
+            school_id = row["school_id"]
         # Each parameter is cast to the type rank_blocks() declares. psycopg sends a
         # Python float as double precision and a small int as smallint, and Postgres
         # picks a function only on an exact type match (it will not silently turn
@@ -131,7 +136,7 @@ def run_rank(params: dict, background: BackgroundTasks, user_id: int | None, ses
             -- partitions per result, ~2 ms each (benchmarks/partition_experiment.py).
             LEFT JOIN gold.block_sale_facts h ON h.block_id = r.block_id
             ORDER BY r.rank
-        """, params).fetchall()
+        """, {**params, "school_id": school_id}).fetchall()
     latency_ms = (time.perf_counter() - t0) * 1000
 
     # Logged AFTER the response is sent (BackgroundTasks), so logging never slows
@@ -198,7 +203,7 @@ def natural_language_search(
         flat_types = [r["name"] for r in conn.execute("SELECT name FROM silver.flat_type ORDER BY 1")]
         hubs = {r["name"]: r["hub_id"] for r in conn.execute("SELECT hub_id, name FROM silver.employment_hub")}
         places = place_towns(conn)
-        schools = {r["school_id"]: r["name"] for r in conn.execute("SELECT school_id, name FROM silver.v_primary_school")}
+        schools = {r["school_key"]: r["name"] for r in conn.execute("SELECT school_key, name FROM silver.v_primary_school")}
     fallback = None
     rules = jevai.read_with_rules(body.query, towns, flat_types, list(hubs), places, schools)
     try:
@@ -234,7 +239,8 @@ def flat_types():
 def schools():
     """Primary schools, for the "near a school" filter (migration 029)."""
     with postgres.read() as conn:
-        return conn.execute("SELECT school_id, name FROM silver.v_primary_school ORDER BY name").fetchall()
+        # school_key is stable across reloads (migration 033); use it in searches and links.
+        return conn.execute("SELECT school_key, name FROM silver.v_primary_school ORDER BY name").fetchall()
 
 
 @router.get("/hubs")

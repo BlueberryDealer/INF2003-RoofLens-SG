@@ -8,8 +8,8 @@
 --                                  w_affordability => 3, w_lease => 1);
 
 -- ---------------------------------------------------------------- inputs to come
--- Filled by the geocoding / amenity steps. Empty for now: the ranking treats
--- missing values as neutral, so it already works on price and lease alone.
+-- Filled later: commute by migration 028, nearest amenities by 013/030. Until
+-- then the ranking treats missing values as neutral.
 
 CREATE TABLE silver.employment_hub (
     hub_id  SMALLSERIAL PRIMARY KEY,

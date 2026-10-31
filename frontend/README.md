@@ -14,10 +14,11 @@ browser sees one origin.
 
 | Page | What users do there | Database work behind it |
 |---|---|---|
-| `/` Search | set budget, flat type, towns and what matters; get ranked buildings with reasons | PostgreSQL `gold.rank_blocks()` |
+| `/` Search | set budget, flat type, towns, workplace, what matters and More filters (floor, area, near a school, for sale), or type one sentence (JevAI); get ranked buildings with reasons | PostgreSQL `gold.rank_blocks()`; JevAI fills the same filters |
 | `/blocks/:id` Building | prices, map of nearby amenities, 10-year trend, recent sales, reviews | MongoDB `block_profiles` + `$geoNear` + yearly buckets; Postgres sales view; review transactions |
 | `/watchlist` | watch buildings with a target price, rerun saved searches | Postgres CRUD under row-level security; alerts view; JSONB |
-| `/insights` | what other buyers search for; how residents rate their blocks | MongoDB `$facet` over a time series; `$objectToArray` |
+| `/deals` Viewings & offers | book viewings, make, accept and decline offers, as buyer or seller | Postgres functions with row locks; EXCLUDE constraint on slots; triggers |
+| `/insights` | explore the market by region, town, flat type and year; what buyers search for; how residents rate their blocks | Postgres OLAP cube (`gold.market_cube`); MongoDB `$facet` over a time series; `$objectToArray` |
 | `/account` | log in, register, rename, delete account | Postgres auth functions; deletion across both databases |
 
 The interface is written for home buyers and never mentions the databases. To

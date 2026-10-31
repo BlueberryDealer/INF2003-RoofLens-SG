@@ -196,7 +196,7 @@ def main() -> None:
     copy_s = methods[-1][2]
     lines += ["", f"COPY is {methods[0][2] * len(rows) / methods[0][1] / copy_s:,.0f}x faster than autocommitted "
                   f"row-by-row INSERTs and {methods[1][2] / copy_s:.1f}x faster than row-by-row in one transaction.\n",
-              f"## 2. Adding a year while a user reads (one building's sales, every 20 ms)\n",
+              "## 2. Adding a year while a user reads (one building's sales, every 20 ms)\n",
               "| operation | seconds | reader queries | median ms | longest wait ms | queries over 100 ms |",
               "|---|---|---|---|---|---|"]
     for r in loads + refresh:

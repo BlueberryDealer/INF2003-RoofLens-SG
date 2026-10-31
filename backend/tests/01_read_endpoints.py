@@ -127,14 +127,15 @@ with TestClient(app) as c:
     schools = c.get("/api/schools").json()
     check("schools: the primary schools list", len(schools) > 100, f"{len(schools)} schools")
     if schools:
-        sid = next((x["school_id"] for x in schools if "NANYANG" in x["name"]), schools[0]["school_id"])
-        r1, r2 = rank(school_id=sid).json()["results"], rank(school_id=sid, school_km=2).json()["results"]
+        sid = next((x["school_key"] for x in schools if "NANYANG" in x["name"]), schools[0]["school_key"])
+        r1, r2 = rank(school=sid).json()["results"], rank(school=sid, school_km=2).json()["results"]
         check("more filters: within 1 km / 2 km of a school",
               all(r["chosen_school_m"] <= 1000 for r in r1) and all(r["chosen_school_m"] <= 2000 for r in r2)
               and len(r2) >= len(r1), f"1 km: {len(r1)}, 2 km: {len(r2)}")
     rf = rank(for_sale="true", budget_max=2000000).json()["results"]
     check("more filters: only flats for sale", all(r["for_sale"] > 0 for r in rf), f"{len(rf)} results")
     check("more filters: bad floor band refused (400)", rank(floors="9").status_code == 400)
+    check("more filters: unknown school refused (400)", rank(school="school:000000:NOWHERE").status_code == 400)
     rw = rank(w_supermarket=3, w_clinic=3, w_preschool=3).json()["results"]
     check("new factors: supermarket, clinic and pre-school scores in every result",
           rw and all(all(k in r["scores"] for k in ("supermarket", "clinic", "preschool")) for r in rw))

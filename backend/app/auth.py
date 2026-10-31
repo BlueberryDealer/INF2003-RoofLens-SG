@@ -47,5 +47,11 @@ def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) 
 
 
 def optional_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> int | None:
-    """For public endpoints that behave slightly differently when logged in (e.g. search logging)."""
-    return _decode(creds)
+    """For public endpoints that behave slightly differently when logged in (e.g. search logging).
+    A token that has expired (after token_hours) or is not ours is treated as a visitor: a stale token
+    left in the browser must not break the public search page. Endpoints that need the user still
+    refuse it (current_user)."""
+    try:
+        return _decode(creds)
+    except HTTPException:
+        return None

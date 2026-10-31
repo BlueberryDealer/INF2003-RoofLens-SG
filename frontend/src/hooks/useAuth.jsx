@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, getToken, setToken } from '../services/api';
+import { api, getToken, setToken, SIGNED_OUT_EVENT } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -19,6 +19,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {                    // api.js saw a 401 for an expired login
+    const onSignedOut = () => setUser(null);
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
+  }, []);
 
   const signIn = async (path, body) => {
     const { data } = await api(path, { method: 'POST', body });

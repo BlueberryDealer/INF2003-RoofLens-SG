@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
 
 from common import COUNT_TABLES, ENV, MONGO, MONGO_COUNTS, PG, REPO, backup_root, dexec, mongo_eval, sql, step
 
