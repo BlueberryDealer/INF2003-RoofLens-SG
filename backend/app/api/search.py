@@ -27,7 +27,6 @@ router = APIRouter(prefix="/api", tags=["search"])
 log = logging.getLogger("rooflens.jevai")
 
 
-
 def weight():
     # A NEW Query object per parameter: FastAPI stores each parameter's settings on
     # the object, so seven parameters sharing one object interfere (a bug we hit:
@@ -111,14 +110,17 @@ def run_rank(params: dict, background: BackgroundTasks, user_id: int | None, ses
             if not row:
                 raise HTTPException(status_code=400, detail="unknown school (see GET /api/schools)")
             school_id = row["school_id"]
-        # Each parameter is cast to the type rank_blocks() declares. psycopg sends a
-        # Python float as double precision and a small int as smallint, and Postgres
-        # picks a function only on an exact type match (it will not silently turn
-        # double precision into numeric, which could change the value).
-        # The ranking, joined to each building's location and postal code for the map.
+        # The ranking, joined to each building's location and postal code (for the map)
+        # and its distance to the nearest amenity of each type (shown next to the scores,
+        # which are relative to the other results). Each parameter is cast to the type
+        # rank_blocks() declares: psycopg sends a Python float as double precision and a
+        # small int as smallint, and Postgres picks a function only on an exact type
+        # match (it will not silently turn double precision into numeric).
         rows = conn.execute("""
             SELECT r.*, l.postal_code, h.max_storey,
-                   ST_Y(l.location::geometry) AS lat, ST_X(l.location::geometry) AS lng
+                   ST_Y(l.location::geometry) AS lat, ST_X(l.location::geometry) AS lng,
+                   (SELECT jsonb_object_agg(n.amenity_type, n.distance_m)       -- primary key lookup
+                    FROM gold.block_amenity_nearest n WHERE n.block_id = r.block_id) AS distances_m
             FROM gold.rank_blocks(
                 %(flat_type)s::text, %(budget_max)s::numeric, %(min_lease)s::int, %(towns)s::text[],
                 %(hub_id)s::int,

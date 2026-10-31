@@ -20,7 +20,8 @@ SELECT * FROM gold.rank_blocks('4 ROOM', 650000,
 **Rule 1: what gets ranked.** Buildings with at least 3 sales (`p_min_txns`) of
 the requested flat type in the **24 months up to the latest month in the
 data**. Anchoring to the data, not today's date, makes results reproducible:
-the same data always gives the same ranking.
+the same data always gives the same ranking. With no flat type chosen, each
+(building, flat type) pair is ranked, and each result says which flat type it is.
 
 **Rule 2: hard filters exclude.** Budget (the building's median price for that
 flat type), minimum remaining lease, and towns. A building that fails a filter
@@ -59,8 +60,9 @@ below neutral. The two largest positive contributions are returned as
 units (dollars, minutes, metres, years). Percent rank puts them on one scale
 without inventing cut-offs like "under 500 m is good". The trade-off: scores
 are **relative to the shortlist**. A building's commute score can change when
-the user changes their filters. The UI should say "compared with your other
-matches".
+the user changes their filters, and with only two results every score is 0 or
+100. So the website shows each score next to the value it was scored on (for
+example "Pre-schools 0 · 380 m") and says what 0 and 100 mean.
 
 **Affordability = premium vs comparable sales.** For each recent sale, its
 comparables are sales in the same 24-month window, same town, same flat type,
@@ -113,7 +115,10 @@ Comparables fixture (008):
 | Much older block with same size | not used as a comparable (9 comparables, not 12) | match |
 | Building with no peers (150 sqm) | no premium, listed as missing | match |
 
-## Performance (990k synthetic rows, ~55k in the 24-month window)
+## Performance when the function was first written (990k synthetic rows, before the indexes of migration 017)
+
+The current timing on the real data (91 ms, with the commute, three more amenity
+factors and four filters added by migrations 028-030) is in `benchmarks/FINDINGS.md`, B14.
 
 | Step | Time |
 |---|---|

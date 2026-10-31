@@ -1,10 +1,11 @@
 === 1. Status counts ===
  geocode_status | count 
 ----------------+-------
- ok             |  9835
+ ok             |  9859
  not_found      |   150
- road_mismatch  |    36
-(3 rows)
+ road_mismatch  |    10
+ rejected       |     2
+(4 rows)
 
 === 2. Hypothesis: not_found addresses are old, demolished blocks ===
      last_sale_period     | not_found_addresses | sales_affected 
@@ -31,63 +32,36 @@
  SELETAR WEST FARMWAY 6 | 1        | SELETAR WEST FARMWAY 9
  SELETAR WEST FARMWAY 6 | 2        | SELETAR WEST FARMWAY 2
  SEMBAWANG RD           | 5        | SEMBONG ROAD
- ST. GEORGE'S LANE      | 25A      | SAINT GEORGE'S LANE
- ST. GEORGE'S LANE      | 26A      | SAINT GEORGE'S LANE
- ST. GEORGE'S LANE      | 26B      | SAINT GEORGE'S LANE
- ST. GEORGE'S LANE      | 4B       | SAINT GEORGE'S LANE
- ST. GEORGE'S LANE      | 5        | SAINT GEORGE'S LANE
- ST. GEORGE'S LANE      | 6        | SAINT GEORGE'S LANE
- ST. GEORGE'S LANE      | 7        | SAINT GEORGE'S LANE
- ST. GEORGE'S LANE      | 8        | SAINT GEORGE'S LANE
- ST. GEORGE'S RD        | 1        | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 10       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 11       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 12       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 13       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 14       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 15       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 16       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 17       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 18       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 19       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 2        | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 20       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 21       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 22       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 23       | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 3        | SAINT GEORGE'S ROAD
- ST. GEORGE'S RD        | 9        | SAINT GEORGE'S ROAD
-(36 rows)
+(10 rows)
 
-=== 4. Spatial sanity: points far from the other blocks on the same street ===
-    street_name     | block_no | geocode_status | metres_from_street_centre 
---------------------+----------+----------------+---------------------------
- UPP SERANGOON RD   | 464      | ok             |                      3590
- BEDOK NTH RD       | 705      | ok             |                      1947
- BEDOK NTH RD       | 706      | ok             |                      1928
- BEDOK NTH RD       | 707      | ok             |                      1871
- BEDOK NTH RD       | 708      | ok             |                      1854
- JLN BT MERAH       | 12       | ok             |                      1830
- JLN BT MERAH       | 13       | ok             |                      1812
- JLN BT MERAH       | 2        | ok             |                      1810
- JLN BT MERAH       | 14       | ok             |                      1782
- BEDOK RESERVOIR RD | 725      | ok             |                      1724
- JLN BT MERAH       | 7        | ok             |                      1721
- BEDOK RESERVOIR RD | 723      | ok             |                      1701
- ANG MO KIO AVE 1   | 309      | road_mismatch  |                      1690
- JLN BT MERAH       | 1        | ok             |                      1659
- BEDOK RESERVOIR RD | 724      | ok             |                      1649
- TAMPINES AVE 9     | 604A     | ok             |                      1641
- BEDOK RESERVOIR RD | 722      | ok             |                      1611
- TAMPINES AVE 9     | 604B     | ok             |                      1593
- JLN BT MERAH       | 11       | ok             |                      1592
- PUNGGOL FIELD      | 228B     | ok             |                      1537
- JLN BT MERAH       | 28       | ok             |                      1503
-(21 rows)
+=== 4. Spatial sanity: blocks far from their NEAREST neighbour on the same street ===
+    street_name    | block_no | metres_to_nearest_same_street_block 
+-------------------+----------+-------------------------------------
+ JURONG EAST AVE 1 | 240A     |                                1271
+(1 row)
 
 === 5. What matters for the app: recent sales with a location ===
  recent_sales | with_location | coverage_pct 
 --------------+---------------+--------------
-        49513 |         49513 |       100.00
+        49513 |         49505 |        99.98
 (1 row)
+
+=== 6. Postal check: HDB postal codes end in the block number ===
+ postal_matches_block | postal_differs | match_pct 
+----------------------+----------------+-----------
+                 9558 |              9 |     99.91
+(1 row)
+
+   street_name    | block_no | postal_code | geocode_status 
+------------------+----------+-------------+----------------
+ BEACH RD         | 15       | 189677      | rejected
+ UPP SERANGOON RD | 464      | 534794      | rejected
+ CANTONMENT RD    | 1A       | 085101      | ok
+ CANTONMENT RD    | 1B       | 085201      | ok
+ CANTONMENT RD    | 1C       | 085301      | ok
+ CANTONMENT RD    | 1F       | 085601      | ok
+ CANTONMENT RD    | 1G       | 085701      | ok
+ QUEEN'S RD       | 2        | 266733      | ok
+ QUEEN'S RD       | 3        | 266734      | ok
+(9 rows)
 

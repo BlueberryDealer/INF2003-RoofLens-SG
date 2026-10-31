@@ -1,6 +1,6 @@
 -- Validate the bronze -> silver decomposition.
 -- Run AFTER  CALL silver.load_resale();  (the full load, no slice)
---   docker exec -i rooflens-postgres psql -U rooflens -d rooflens < database/postgres/analysis/03_validate_silver.sql > validate_silver.txt
+--   docker exec -i rooflens-postgres psql -U rooflens -d rooflens < database/postgres/analysis/03_validate_silver.sql > docs/database-design/evidence/validate_silver.txt
 --
 -- Week 4: a decomposition is LOSSLESS if joining the pieces back together gives
 -- exactly the original relation: no rows lost, no spurious rows added.

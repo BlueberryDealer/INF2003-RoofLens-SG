@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 
 from bson import ObjectId
 from bson.errors import InvalidId
-from pymongo import MongoClient
+from pymongo import MongoClient, ReturnDocument
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError, WriteError
 
@@ -88,8 +88,7 @@ def _run(client: MongoClient, fn):
 # ---------------------------------------------------------------- write path
 
 def add_review(client: MongoClient, db: Database, *, user_id: int, block_id: int, rating: int,
-               aspects: dict | None = None, tags: list | None = None, text: str | None = None,
-               enrichment: dict | None = None) -> str:
+               aspects: dict | None = None, tags: list | None = None, text: str | None = None) -> str:
     """Insert a review and update the building's summary atomically. Returns the review id."""
     doc = {"block_id": int(block_id), "user_id": int(user_id), "rating": rating,
            "created_at": datetime.now(timezone.utc), "status": "visible", "helpful_votes": 0}
@@ -99,8 +98,6 @@ def add_review(client: MongoClient, db: Database, *, user_id: int, block_id: int
         doc["tags"] = tags
     if text:
         doc["text"] = text
-    if enrichment:                                  # provenance of AI-extracted fields
-        doc["enrichment"] = enrichment
 
     def txn(s):
         # Insert first: the validator (rating 1-5, aspects, tags...) and the unique
@@ -163,8 +160,11 @@ def delete_review(client: MongoClient, db: Database, *, user_id: int, review_id:
 
 def delete_user_reviews(client: MongoClient, db: Database, *, user_id: int) -> int:
     """All of a user's reviews, in ONE transaction (account deletion).
-    Call this BEFORE deleting the user in Postgres. Returns how many were deleted."""
+    Their helpful votes on other reviews are taken back too. Call this BEFORE deleting
+    the user in Postgres. Returns how many reviews were deleted."""
     def txn(s):
+        db.reviews.update_many({"helpful_by": int(user_id)},
+                               {"$pull": {"helpful_by": int(user_id)}, "$inc": {"helpful_votes": -1}}, session=s)
         mine = list(db.reviews.find({"user_id": int(user_id)}, {"block_id": 1, "rating": 1}, session=s))
         if not mine:
             return 0
@@ -183,14 +183,21 @@ def delete_user_reviews(client: MongoClient, db: Database, *, user_id: int) -> i
     return _run(client, txn)
 
 
-def mark_helpful(db: Database, *, review_id: str) -> int:
-    """+1 helpful vote. One document, so `$inc` is atomic without a transaction:
-    two users clicking at the same moment both count. Returns the new total."""
-    doc = db.reviews.find_one_and_update({"_id": _oid(review_id), "status": "visible"},
-                                         {"$inc": {"helpful_votes": 1}},
-                                         projection={"helpful_votes": 1}, return_document=True)
-    if doc is None:
-        raise ReviewError("not_found", 404, "no such review")
+def mark_helpful(db: Database, *, review_id: str, user_id: int) -> int:
+    """One helpful vote per user. The filter (this user has not voted yet) and the
+    update ($inc the count, $addToSet the voter) are applied to one document in one
+    atomic step, so no transaction is needed: two users clicking at the same moment
+    both count, and the same user clicking twice counts once. A vote on your own
+    review does not count. Returns the total."""
+    rid, uid = _oid(review_id), int(user_id)
+    doc = db.reviews.find_one_and_update({"_id": rid, "status": "visible", "user_id": {"$ne": uid},
+                                          "helpful_by": {"$ne": uid}},
+                                         {"$inc": {"helpful_votes": 1}, "$addToSet": {"helpful_by": uid}},
+                                         projection={"helpful_votes": 1}, return_document=ReturnDocument.AFTER)
+    if doc is None:                                  # already voted, own review, or no such review
+        doc = db.reviews.find_one({"_id": rid, "status": "visible"}, {"helpful_votes": 1})
+        if doc is None:
+            raise ReviewError("not_found", 404, "no such review")
     return doc["helpful_votes"]
 
 
@@ -200,7 +207,7 @@ def list_reviews(db: Database, *, block_id: int, sort: str = "recent", page: int
     """A page of a building's visible reviews. sort: 'recent' or 'helpful'."""
     order = ([("created_at", -1), ("_id", -1)] if sort == "recent"
              else [("helpful_votes", -1), ("created_at", -1), ("_id", -1)])
-    cur = (db.reviews.find({"block_id": int(block_id), "status": "visible"})
+    cur = (db.reviews.find({"block_id": int(block_id), "status": "visible"}, {"helpful_by": 0})
            .sort(order).skip((max(page, 1) - 1) * per_page).limit(per_page))
     return [{**r, "_id": str(r["_id"])} for r in cur]
 

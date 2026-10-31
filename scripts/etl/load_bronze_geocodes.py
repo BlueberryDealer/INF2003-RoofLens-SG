@@ -30,7 +30,7 @@ def main() -> None:
     if header != COLUMNS:
         sys.exit(f"Unexpected columns in {path.name}: {header}")
 
-    cols = ", ".join(COLUMNS)
+    cols = ", ".join(COLUMNS)              # the fixed column list above, checked against the file
     with connect() as conn, conn.transaction(), conn.cursor() as cur:
         cur.execute("DELETE FROM bronze.load_log WHERE source_file = %s", (path.name,))
         cur.execute(f"CREATE TEMP TABLE stage (_row_num SERIAL, "

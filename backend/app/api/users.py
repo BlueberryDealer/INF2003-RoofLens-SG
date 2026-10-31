@@ -59,6 +59,11 @@ class SearchAdd(BaseModel):
     params: dict[str, Any] = Field(examples=[{"flat_type": "4 ROOM", "budget_max": 600000, "towns": ["TAMPINES"]}])
 
 
+class SearchUpdate(BaseModel):
+    name: str | None = None
+    params: dict[str, Any] | None = None
+
+
 # ---------------------------------------------------------------- accounts
 
 @router.post("/auth/register", status_code=201)
@@ -103,8 +108,9 @@ def update_me(body: MeUpdate, user_id: int = Depends(current_user)):
 def delete_me(user_id: int = Depends(current_user)):
     """Deleting an account spans BOTH databases. MongoDB first (all the user's
     reviews, in one transaction, keeping building summaries correct); only if that
-    succeeds, the Postgres user, whose watchlist and saved searches follow by
-    ON DELETE CASCADE. If MongoDB fails, nothing in Postgres is deleted."""
+    succeeds, the Postgres user, whose watchlist, saved searches, listings, viewings
+    and offers follow by ON DELETE CASCADE. If MongoDB fails, nothing in Postgres
+    is deleted."""
     reviews.delete_user_reviews(mongo.client, mongo.db, user_id=user_id)
     with postgres.as_user(user_id) as conn:
         conn.execute("DELETE FROM app.app_user WHERE user_id = %s", (user_id,))
@@ -194,6 +200,26 @@ def search_add(body: SearchAdd, user_id: int = Depends(current_user)):
         return conn.execute("INSERT INTO app.saved_search (user_id, name, params) VALUES (%s, %s, %s) "
                             "RETURNING search_id, name, params, created_at",
                             (user_id, body.name, Jsonb(body.params))).fetchone()
+
+
+@router.patch("/me/searches/{search_id}")
+def search_update(search_id: int, body: SearchUpdate, user_id: int = Depends(current_user)):
+    """Rename a saved search or replace its filters. The same CHECKs apply as on
+    saving (400), the same unique name per user (409); someone else's -> 404 (RLS)."""
+    fields = body.model_dump(exclude_unset=True, exclude_none=True)
+    if not fields:
+        raise HTTPException(400, detail="nothing to update")
+    if "params" in fields:
+        fields["params"] = Jsonb(fields["params"])
+    # Column names from the model's fixed fields, quoted as identifiers; values are bind parameters.
+    assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(k)) for k in fields)
+    with postgres.as_user(user_id) as conn:
+        row = conn.execute(sql.SQL("UPDATE app.saved_search SET {} WHERE search_id = %s "
+                                   "RETURNING search_id, name, params, created_at").format(assignments),
+                           (*fields.values(), search_id)).fetchone()
+    if row is None:                                    # missing, or someone else's (RLS hides it)
+        raise HTTPException(404, detail="no such saved search")
+    return row
 
 
 @router.delete("/me/searches/{search_id}", status_code=204)

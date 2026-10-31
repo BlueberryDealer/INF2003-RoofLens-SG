@@ -110,6 +110,7 @@ function ReviewItem({ r, own, blockId, onChanged }) {
   const { user } = useAuth();
   const [editing, setEditing] = useState(false);
   const [votes, setVotes] = useState(r.helpful_votes ?? 0);
+  const [voted, setVoted] = useState(false);     // the server counts one vote per user anyway
   const [error, setError] = useState(null);
 
   if (editing) {
@@ -121,7 +122,7 @@ function ReviewItem({ r, own, blockId, onChanged }) {
     catch (err) { setError(friendly(err)); }
   };
   const helpful = async () => {
-    try { setVotes((await api(`/api/reviews/${r._id}/helpful`, { method: 'POST' })).data.helpful_votes); }
+    try { setVotes((await api(`/api/reviews/${r._id}/helpful`, { method: 'POST' })).data.helpful_votes); setVoted(true); }
     catch (err) { setError(friendly(err)); }
   };
   return (
@@ -136,7 +137,7 @@ function ReviewItem({ r, own, blockId, onChanged }) {
       {r.tags?.length > 0 && <p className="tags">{r.tags.map((t) => <span key={t}>{t}</span>)}</p>}
       <p className="review-meta">
         {new Date(r.created_at).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' })}
-        {user && <button type="button" className="link" onClick={helpful}>Helpful ({votes})</button>}
+        {user && !own && <button type="button" className="link" onClick={helpful} disabled={voted}>Helpful ({votes})</button>}
         {own && <button type="button" className="link" onClick={() => setEditing(true)}>Edit</button>}
         {own && <button type="button" className="link danger" onClick={remove}>Delete</button>}
       </p>

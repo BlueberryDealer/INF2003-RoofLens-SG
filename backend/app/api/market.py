@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from psycopg import sql
 from pydantic import BaseModel, Field
 
 from app.auth import current_user, optional_user
@@ -21,7 +22,8 @@ from app.db import postgres
 
 router = APIRouter(prefix="/api", tags=["buying & selling"])
 
-# Public columns of a listing (seller_id is replaced by is_mine).
+# Public columns of a listing (seller_id is replaced by is_mine). A constant, put into the
+# queries below as text; every value in those queries is a bind parameter.
 LISTING = """listing_id, block_id, block_no, street_name, town_name, flat_type, flat_type_id, storey,
              floor_area_sqm, asking_price, description, status, created_at, median_price, vs_median_pct,
              seller_id = app.current_user_id() IS TRUE AS is_mine"""
@@ -46,11 +48,12 @@ class ViewingAdd(BaseModel):
     starts_at: datetime = Field(description="start of a 30-minute slot, with time zone")
 
 
-# Function calls cast every parameter: Postgres picks a function only on an exact
-# type match, and Python sends floats as double precision and small ints as smallint.
 class OfferAdd(BaseModel):
     amount: float
 
+
+# Calls to the app.* functions below cast every parameter: Postgres picks a function
+# only on an exact type match, and Python sends floats as double precision.
 
 # ---------------------------------------------------------------- listings
 
@@ -96,10 +99,12 @@ def update_listing(listing_id: int, body: ListingUpdate, user_id: int = Depends(
     changes = body.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(400, detail="nothing to change")
-    sets = ", ".join(f"{k} = %({k})s" for k in changes)            # keys fixed by the model above
+    # Column names come from the model's fixed fields and are quoted as identifiers;
+    # the values are bind parameters.
+    sets = sql.SQL(", ").join(sql.SQL("{} = {}").format(sql.Identifier(k), sql.Placeholder(k)) for k in changes)
     with postgres.as_user(user_id) as conn:
-        row = conn.execute(f"UPDATE app.listing SET {sets} WHERE listing_id = %(id)s RETURNING listing_id",
-                           {**changes, "id": listing_id}).fetchone()
+        row = conn.execute(sql.SQL("UPDATE app.listing SET {} WHERE listing_id = %(id)s RETURNING listing_id")
+                           .format(sets), {**changes, "id": listing_id}).fetchone()
         if row is None:                                             # RLS: not found OR not yours
             raise HTTPException(404, detail="listing not found among your listings")
         return conn.execute(f"SELECT {LISTING} FROM app.v_listing WHERE listing_id = %s", (listing_id,)).fetchone()
@@ -210,9 +215,9 @@ def my_market(user_id: int = Depends(current_user)):
         if r["is_mine"]:
             r.pop("buyer")                         # a buyer doesn't need their own alias
     return {
-        "selling": [{**l, "offers": [o for o in offers if o["listing_id"] == l["listing_id"]],
-                     "viewings": [v for v in viewings if v["listing_id"] == l["listing_id"]]} for l in selling],
-        "buying": [{**l, "offers": [o for o in offers if o["listing_id"] == l["listing_id"] and o["is_mine"]],
-                    "viewings": [v for v in viewings if v["listing_id"] == l["listing_id"] and v["is_mine"]]}
-                   for l in buying_listings],
+        "selling": [{**ls, "offers": [o for o in offers if o["listing_id"] == ls["listing_id"]],
+                     "viewings": [v for v in viewings if v["listing_id"] == ls["listing_id"]]} for ls in selling],
+        "buying": [{**ls, "offers": [o for o in offers if o["listing_id"] == ls["listing_id"] and o["is_mine"]],
+                    "viewings": [v for v in viewings if v["listing_id"] == ls["listing_id"] and v["is_mine"]]}
+                   for ls in buying_listings],
     }

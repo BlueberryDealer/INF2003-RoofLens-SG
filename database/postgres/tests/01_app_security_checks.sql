@@ -71,6 +71,13 @@ SELECT pg_temp.expect('cannot write silver -> 42501',
     $$INSERT INTO silver.town (town_name) VALUES ('NOWHERE')$$, '42501');
 SELECT pg_temp.expect('cannot run the load procedure -> 42501',
     $$CALL silver.load_resale()$$, '42501');
+SELECT pg_temp.check('cannot run the yearly load, remove a year or run the other loaders (no EXECUTE)',
+    NOT has_function_privilege('rooflens_app', 'silver.load_resale_year(integer,text,numeric,bigint,bigint,bigint)', 'EXECUTE')
+    AND NOT has_function_privilege('rooflens_app', 'silver.ensure_resale_partitions(integer,integer)', 'EXECUTE')
+    AND NOT has_function_privilege('rooflens_app', 'silver.remove_resale_year(integer,boolean,bigint,text)', 'EXECUTE')
+    AND NOT has_function_privilege('rooflens_app', 'silver.load_amenities()', 'EXECUTE')
+    AND NOT has_function_privilege('rooflens_app', 'silver.load_hub_commute()', 'EXECUTE')
+    AND NOT has_function_privilege('rooflens_app', 'gold.refresh(boolean)', 'EXECUTE'), 'a loader is executable');
 SELECT pg_temp.expect('can call the ranking function',
     $$SELECT count(*) FROM gold.rank_blocks('4 ROOM', 600000)$$, NULL);
 

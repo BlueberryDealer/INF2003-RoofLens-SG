@@ -67,6 +67,7 @@ def load_file(conn: psycopg.Connection, path: Path) -> int:
     if unknown:
         raise ValueError(f"{path.name}: unexpected columns {sorted(unknown)}")
 
+    # Safe to put into the SQL as text: every name was checked against KNOWN_COLUMNS above.
     cols = ", ".join(header)
 
     # One transaction per file: either the whole file lands, or none of it.

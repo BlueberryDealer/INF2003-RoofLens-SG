@@ -88,6 +88,66 @@ def _school_km(q: str) -> int:
     return 2 if re.search(r"\b2\s*km\b|two kilomet", q) else 1
 
 
+# ---------------------------------------------------------------- shared vocabulary (both readers)
+
+# Short forms Singaporeans write for towns. "Bt"/"Bkt" for Bukit are added below.
+# Not included on purpose: "PR" (Pasir Ris), which in a housing search usually means
+# permanent resident, and bare "BT".
+TOWN_ALIASES = {
+    "amk": "ANG MO KIO", "bb": "BUKIT BATOK", "bp": "BUKIT PANJANG", "bm": "BUKIT MERAH",
+    "cck": "CHOA CHU KANG", "je": "JURONG EAST", "jw": "JURONG WEST", "mp": "MARINE PARADE",
+    "pgl": "PUNGGOL", "sk": "SENGKANG", "skg": "SENGKANG", "sbw": "SEMBAWANG", "sgn": "SERANGOON",
+    "srg": "SERANGOON", "tpy": "TOA PAYOH", "tp": "TOA PAYOH", "tamp": "TAMPINES", "tpn": "TAMPINES",
+    "wdl": "WOODLANDS", "ys": "YISHUN", "hg": "HOUGANG", "qt": "QUEENSTOWN", "qtn": "QUEENSTOWN",
+    "kallang": "KALLANG/WHAMPOA", "whampoa": "KALLANG/WHAMPOA", "kw": "KALLANG/WHAMPOA",
+    "central": "CENTRAL AREA", "city area": "CENTRAL AREA",
+}
+for _t in ("BATOK", "PANJANG", "MERAH", "TIMAH"):
+    TOWN_ALIASES[f"bt {_t.lower()}"] = TOWN_ALIASES[f"bkt {_t.lower()}"] = f"BUKIT {_t}"
+
+
+def town_aliases(town: str) -> list[str]:
+    """['AMK'] for ANG MO KIO: shown to Jev so it knows the short forms too."""
+    return [a.upper() for a, t in TOWN_ALIASES.items() if t == town and " " not in a]
+
+
+# Workplaces. Those that share a name with a town only count as a workplace after
+# a word like "work", "office" or "commute" ("live in Woodlands, work in Jurong East").
+HUB_ALIASES = {"Raffles Place": ["raffles place", "raffles", "cbd", "downtown core", "marina bay"],
+               "one-north": ["one-north", "one north", "onenorth", "biopolis", "fusionopolis"],
+               "Jurong East": ["jurong east", "jurong lake district", "jld", "je"],
+               "Changi Business Park": ["changi business park", "cbp", "expo"],
+               "Paya Lebar": ["paya lebar"],
+               "Woodlands": ["woodlands", "wdl"]}
+HUB_WORDS = {a for aliases in HUB_ALIASES.values() for a in aliases}
+WORK = r"(?:work|working|office|job|commut\w*|travel\w*|go(?:ing)? to)\b[^.;,]{0,25}?"
+MONEY = r"\$?\s*(\d+(?:[.,]\d+)*)\s*(k|thousand|m|mil|million)?\b"
+# Station names that are also ordinary English words are not read as places.
+NOT_PLACES = {"PENDING", "OASIS", "COVE", "MERIDIAN", "PHOENIX", "STADIUM", "DOWNTOWN", "PROMENADE",
+              "PIONEER", "BAYFRONT", "ESPLANADE", "EXPO", "CITY HALL", "SOUTH VIEW", "BRIGHT HILL"}
+
+
+def _places_in(q: str, places: dict[str, str]) -> list[tuple[str, str]]:
+    """(place, town) for each neighbourhood / station name written in q, longest names first."""
+    found, text = [], q
+    for place in sorted(places, key=len, reverse=True):
+        m = re.search(r"\b" + re.escape(place.lower()) + r"\b", text)
+        if m:
+            found.append((place, places[place]))
+            text = text[:m.start()] + " " * (m.end() - m.start()) + text[m.end():]
+    return found
+
+
+def _amount(num: str, unit: str | None) -> int | None:
+    n = float(num.replace(",", ""))
+    unit = (unit or "").lower()
+    if unit in ("k", "thousand"):
+        n *= 1_000
+    elif unit in ("m", "mil", "million"):
+        n *= 1_000_000
+    return int(n) if 10_000 <= n <= NO_MAX else None          # "4 room", "60 years" are not prices
+
+
 # ---------------------------------------------------------------- reader 1: Jev
 
 PRIORITY_STATEMENTS = {
@@ -206,59 +266,8 @@ def read_with_jev(query: str, towns: list[str], flat_types: list[str], hubs: lis
     return out
 
 
-def merge(jev: dict, rules: dict) -> dict:
-    """Jev's reading, completed by exact matches the rules are certain of.
-
-    A town, place, flat type, amount or keyword written out in full ("Yishun",
-    "Khatib", "4-room", "600k", "MRT") is not left to a probability: the rules find
-    it, so a bare "yishun" always means Yishun. Jev adds what needs understanding
-    ("close to the train", "a place my kids can walk to school from")."""
-    out = dict(jev)
-    out["towns"] = list(dict.fromkeys(jev.get("towns", []) + rules.get("towns", [])))
-    out["priorities"] = list(dict.fromkeys(jev.get("priorities", []) + rules.get("priorities", [])))
-    if jev.get("flat_type") in (None, "ALL"):
-        out["flat_type"] = rules.get("flat_type", "ALL")
-    if jev.get("workplace") in (None, "NONE"):
-        out["workplace"] = rules.get("workplace", "NONE")
-    for k in ("budget_min", "budget_max", "min_lease_years", "floor_bands", "area_min", "area_max",
-              "school", "school_km"):
-        if k not in jev and k in rules:
-            out[k] = rules[k]
-    out["for_sale"] = bool(jev.get("for_sale") or rules.get("for_sale"))
-    return out
-
-
 # ---------------------------------------------------------------- reader 2: rules
 
-# Short forms Singaporeans write for towns. "Bt"/"Bkt" for Bukit are added below.
-# Not included on purpose: "PR" (Pasir Ris), which in a housing search usually means
-# permanent resident, and bare "BT".
-TOWN_ALIASES = {
-    "amk": "ANG MO KIO", "bb": "BUKIT BATOK", "bp": "BUKIT PANJANG", "bm": "BUKIT MERAH",
-    "cck": "CHOA CHU KANG", "je": "JURONG EAST", "jw": "JURONG WEST", "mp": "MARINE PARADE",
-    "pgl": "PUNGGOL", "sk": "SENGKANG", "skg": "SENGKANG", "sbw": "SEMBAWANG", "sgn": "SERANGOON",
-    "srg": "SERANGOON", "tpy": "TOA PAYOH", "tp": "TOA PAYOH", "tamp": "TAMPINES", "tpn": "TAMPINES",
-    "wdl": "WOODLANDS", "ys": "YISHUN", "hg": "HOUGANG", "qt": "QUEENSTOWN", "qtn": "QUEENSTOWN",
-    "kallang": "KALLANG/WHAMPOA", "whampoa": "KALLANG/WHAMPOA", "kw": "KALLANG/WHAMPOA",
-    "central": "CENTRAL AREA", "city area": "CENTRAL AREA",
-}
-for _t in ("BATOK", "PANJANG", "MERAH", "TIMAH"):
-    TOWN_ALIASES[f"bt {_t.lower()}"] = TOWN_ALIASES[f"bkt {_t.lower()}"] = f"BUKIT {_t}"
-
-
-def town_aliases(town: str) -> list[str]:
-    """['AMK'] for ANG MO KIO: shown to Jev so it knows the short forms too."""
-    return [a.upper() for a, t in TOWN_ALIASES.items() if t == town and " " not in a]
-# Workplaces. Those that share a name with a town only count as a workplace after
-# a word like "work", "office" or "commute" ("live in Woodlands, work in Jurong East").
-HUB_ALIASES = {"Raffles Place": ["raffles place", "raffles", "cbd", "downtown core", "marina bay"],
-               "one-north": ["one-north", "one north", "onenorth", "biopolis", "fusionopolis"],
-               "Jurong East": ["jurong east", "jurong lake district", "jld", "je"],
-               "Changi Business Park": ["changi business park", "cbp", "expo"],
-               "Paya Lebar": ["paya lebar"],
-               "Woodlands": ["woodlands", "wdl"]}
-HUB_WORDS = {a for aliases in HUB_ALIASES.values() for a in aliases}
-WORK = r"(?:work|working|office|job|commut\w*|travel\w*|go(?:ing)? to)\b[^.;,]{0,25}?"
 PRIORITY_PATTERNS = {
     "mrt": r"\bmrt\b|\btrain\b|\bstation\b",
     "schools": r"(?<!pre)(?<!pre-)school",
@@ -270,31 +279,6 @@ PRIORITY_PATTERNS = {
     "preschool": r"pre-?school|child\s?care|kindergarten|infant care|\bkids? care",
     "supermarket": r"supermarket|grocer|fairprice|ntuc|cold storage|sheng siong",
 }
-MONEY = r"\$?\s*(\d+(?:[.,]\d+)*)\s*(k|thousand|m|mil|million)?\b"
-# Station names that are also ordinary English words are not read as places.
-NOT_PLACES = {"PENDING", "OASIS", "COVE", "MERIDIAN", "PHOENIX", "STADIUM", "DOWNTOWN", "PROMENADE",
-              "PIONEER", "BAYFRONT", "ESPLANADE", "EXPO", "CITY HALL", "SOUTH VIEW", "BRIGHT HILL"}
-
-
-def _places_in(q: str, places: dict[str, str]) -> list[tuple[str, str]]:
-    """(place, town) for each neighbourhood / station name written in q, longest names first."""
-    found, text = [], q
-    for place in sorted(places, key=len, reverse=True):
-        m = re.search(r"\b" + re.escape(place.lower()) + r"\b", text)
-        if m:
-            found.append((place, places[place]))
-            text = text[:m.start()] + " " * (m.end() - m.start()) + text[m.end():]
-    return found
-
-
-def _amount(num: str, unit: str | None) -> int | None:
-    n = float(num.replace(",", ""))
-    unit = (unit or "").lower()
-    if unit in ("k", "thousand"):
-        n *= 1_000
-    elif unit in ("m", "mil", "million"):
-        n *= 1_000_000
-    return int(n) if 10_000 <= n <= NO_MAX else None          # "4 room", "60 years" are not prices
 
 
 def read_with_rules(query: str, towns: list[str], flat_types: list[str], hubs: list[str],
@@ -383,6 +367,30 @@ def read_with_rules(query: str, towns: list[str], flat_types: list[str], hubs: l
             out["towns"].append(t)
 
     out["priorities"] = [p for p, pat in PRIORITY_PATTERNS.items() if re.search(pat, taken)]
+    return out
+
+
+# ---------------------------------------------------------------- combine the two
+
+def merge(jev: dict, rules: dict) -> dict:
+    """Jev's reading, completed by exact matches the rules are certain of.
+
+    A town, place, flat type, amount or keyword written out in full ("Yishun",
+    "Khatib", "4-room", "600k", "MRT") is not left to a probability: the rules find
+    it, so a bare "yishun" always means Yishun. Jev adds what needs understanding
+    ("close to the train", "a place my kids can walk to school from")."""
+    out = dict(jev)
+    out["towns"] = list(dict.fromkeys(jev.get("towns", []) + rules.get("towns", [])))
+    out["priorities"] = list(dict.fromkeys(jev.get("priorities", []) + rules.get("priorities", [])))
+    if jev.get("flat_type") in (None, "ALL"):
+        out["flat_type"] = rules.get("flat_type", "ALL")
+    if jev.get("workplace") in (None, "NONE"):
+        out["workplace"] = rules.get("workplace", "NONE")
+    for k in ("budget_min", "budget_max", "min_lease_years", "floor_bands", "area_min", "area_max",
+              "school", "school_km"):
+        if k not in jev and k in rules:
+            out[k] = rules[k]
+    out["for_sale"] = bool(jev.get("for_sale") or rules.get("for_sale"))
     return out
 
 

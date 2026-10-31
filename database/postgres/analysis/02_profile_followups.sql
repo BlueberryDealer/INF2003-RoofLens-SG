@@ -1,5 +1,5 @@
 -- Follow-up profiling: digging into what 01 found.
--- Run:  docker exec -i rooflens-postgres psql -U rooflens -d rooflens < database/postgres/analysis/02_profile_followups.sql > profile_followups.txt
+-- Run:  docker exec -i rooflens-postgres psql -U rooflens -d rooflens < database/postgres/analysis/02_profile_followups.sql > docs/database-design/evidence/profile_followups.txt
 
 \echo '=== 1. The three lease-year conflicts, in detail ==='
 -- Same address, two lease years. Two different buildings, or a data error?

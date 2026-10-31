@@ -291,7 +291,7 @@ export default function SearchPage() {
           )}
           <ol className="ranked">
             {sorted.map((r) => (
-              <ResultCard key={rowKey(r)} r={r} hub={hubName(applied.hub_id)} school={applied.school && schoolName(applied.school)}
+              <ResultCard key={rowKey(r)} r={r} count={results.data.count} hub={hubName(applied.hub_id)} school={applied.school && schoolName(applied.school)}
                           active={active === rowKey(r)} onHover={setActive} />
             ))}
           </ol>
@@ -442,7 +442,7 @@ function JevaiBox({ onAnswer, answer }) {
 // "MRT access" -> "MRT", "schools nearby" -> "primary schools"
 const phrase = (f) => { const l = FACTOR_LABEL[f] || f; return l === 'MRT' ? l : l.toLowerCase(); };
 
-function ResultCard({ r, hub, school, active, onHover }) {
+function ResultCard({ r, count, hub, school, active, onHover }) {
   const [blockNo, ...street] = r.address.split(' ');
   const premium = r.premium_pct;
   return (
@@ -482,7 +482,7 @@ function ResultCard({ r, hub, school, active, onHover }) {
       </Link>
       <details className="breakdown">
         <summary>How this score is made up</summary>
-        <ScoreBars scores={r.scores} missing={r.missing} commute={!!hub} />
+        <ScoreBars r={r} count={count} commute={!!hub} />
       </details>
     </li>
   );
