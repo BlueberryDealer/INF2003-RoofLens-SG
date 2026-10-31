@@ -75,7 +75,7 @@ def _school_core(name: str) -> str:
     return re.sub(r"\s+(primary school|school)$", "", name.strip().lower())
 
 
-def find_school(q: str, schools: dict[int, str]) -> int | None:
+def find_school(q: str, schools: dict[str, str]) -> str | None:
     """The primary school named in q ('near Nanyang Primary', 'within 1km of rosyth'), longest name first."""
     for sid, name in sorted(schools.items(), key=lambda kv: -len(kv[1])):
         core = re.escape(_school_core(name))
@@ -221,7 +221,7 @@ def merge(jev: dict, rules: dict) -> dict:
     if jev.get("workplace") in (None, "NONE"):
         out["workplace"] = rules.get("workplace", "NONE")
     for k in ("budget_min", "budget_max", "min_lease_years", "floor_bands", "area_min", "area_max",
-              "school_id", "school_km"):
+              "school", "school_km"):
         if k not in jev and k in rules:
             out[k] = rules[k]
     out["for_sale"] = bool(jev.get("for_sale") or rules.get("for_sale"))
@@ -298,7 +298,7 @@ def _amount(num: str, unit: str | None) -> int | None:
 
 
 def read_with_rules(query: str, towns: list[str], flat_types: list[str], hubs: list[str],
-                    places: dict[str, str] | None = None, schools: dict[int, str] | None = None) -> dict:
+                    places: dict[str, str] | None = None, schools: dict[str, str] | None = None) -> dict:
     q = " " + query.lower() + " "
     out: dict = {"flat_type": "ALL", "towns": [], "workplace": "NONE", "priorities": []}
 
@@ -345,7 +345,7 @@ def read_with_rules(query: str, towns: list[str], flat_types: list[str], hubs: l
         out["for_sale"] = True
     sid = find_school(q, schools or {})
     if sid:
-        out["school_id"], out["school_km"] = sid, _school_km(q)
+        out["school"], out["school_km"] = sid, _school_km(q)
         # "Nanyang Primary" is a school, not a request to be near schools in general
         q = re.sub(rf"\b(?:{re.escape(schools[sid].lower())}|{re.escape(_school_core(schools[sid]))}\s+"
                    rf"(?:primary school|primary|pri|ps))\b", " ", q)
@@ -389,7 +389,7 @@ def read_with_rules(query: str, towns: list[str], flat_types: list[str], hubs: l
 # ---------------------------------------------------------------- validate and explain
 
 def to_params(raw: dict, towns: list[str], flat_types: list[str], hubs: dict[str, int],
-              schools: dict[int, str] | None = None) -> dict:
+              schools: dict[str, str] | None = None) -> dict:
     """Reader output -> /api/search/rank parameters. Anything not allowed is dropped."""
     def num(key, lo, hi):
         v = raw.get(key)
@@ -417,14 +417,14 @@ def to_params(raw: dict, towns: list[str], flat_types: list[str], hubs: dict[str
             if isinstance(raw.get(k), (int, float)) and 20 <= raw[k] <= 300}
     if len(area) == 2 and area["area_min"] > area["area_max"]:
         area = {"area_min": area["area_max"], "area_max": area["area_min"]}
-    sid = raw.get("school_id") if raw.get("school_id") in (schools or {}) else None
+    sid = raw.get("school") if raw.get("school") in (schools or {}) else None
     params.update(floor_bands=bands or None, area_min=area.get("area_min"), area_max=area.get("area_max"),
-                  school_id=sid, school_m=1000 * (2 if raw.get("school_km") == 2 else 1) if sid else 1000,
+                  school=sid, school_m=1000 * (2 if raw.get("school_km") == 2 else 1) if sid else 1000,
                   for_sale=bool(raw.get("for_sale")))
     return params
 
 
-def describe(params: dict, hub_names: dict[int, str], school_names: dict[int, str] | None = None) -> str:
+def describe(params: dict, hub_names: dict[int, str], school_names: dict[str, str] | None = None) -> str:
     """'4-room flats up to $600k in Tampines or Bedok, near MRT, about 20 min ... ' from the VALIDATED filters."""
     def money(v):
         return f"${v / 1e6:.1f}M".replace(".0M", "M") if v >= 1_000_000 else f"${round(v / 1000)}k"
@@ -452,9 +452,9 @@ def describe(params: dict, hub_names: dict[int, str], school_names: dict[int, st
         what += f", at least {params['area_min']:g} sqm"
     elif params.get("area_max"):
         what += f", up to {params['area_max']:g} sqm"
-    if params.get("school_id"):
+    if params.get("school"):
         what += (f", within {params['school_m'] // 1000} km of "
-                 f"{(school_names or {}).get(params['school_id'], 'the school').title()}")
+                 f"{(school_names or {}).get(params['school'], 'the school').title()}")
     if params.get("for_sale"):
         what += ", for sale now"
     extras = [PRIORITY_WORDS[p] for p, w in PRIORITIES.items() if params[w] >= 3]

@@ -107,7 +107,7 @@ Wait until both containers show **healthy** (about 30 seconds). Run
 On the first start, Docker does the following automatically:
 
 - creates PostgreSQL and runs every file in `database/postgres/migrations/` in
-  order (001 to 032): schemas, tables, constraints, indexes, views, procedures,
+  order (001 to 033): schemas, tables, constraints, indexes, views, procedures,
   roles and row-level security;
 - creates MongoDB as a one-node replica set (needed for transactions) and runs
   `database/mongodb/setup/01_collections.js`: collections, validators and indexes.

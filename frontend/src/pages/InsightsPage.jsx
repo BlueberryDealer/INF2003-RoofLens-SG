@@ -29,6 +29,7 @@ export default function InsightsPage() {
           <Chart title="Budgets" data={(d.budget_bands || []).map((b) => ({ name: band(b._id), value: b.searches }))} />
           <Chart title="Flat types" data={(d.flat_types || []).map((f) => ({ name: flatLabel(f._id), value: f.searches }))} />
           <Chart title="Searches per day" data={(d.per_day || []).map((p) => ({ name: String(p._id).slice(5, 10), value: p.searches }))} />
+          <Chart title="How buyers searched" data={(d.by_source || []).map((x) => ({ name: x._id === 'nl' ? 'Typed (JevAI)' : 'Filters', value: x.searches }))} />
         </div>
       </section>
 

@@ -53,6 +53,7 @@ const FRIENDLY = {
 };
 
 export const OUTAGE_EVENT = 'rooflens:outage';
+export const SIGNED_OUT_EVENT = 'rooflens:signed-out';
 const reportOutage = () => window.dispatchEvent(new Event(OUTAGE_EVENT));
 
 export function friendly(err) {
@@ -91,6 +92,10 @@ export async function api(path, { method = 'GET', body, params } = {}) {
   const ms = performance.now() - t0;
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
+    if (res.status === 401 && token) {    // the login expired (or the account is gone): sign out everywhere
+      setToken(null);
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    }
     if (res.status === 503 || res.status === 502 || res.status === 504) reportOutage();
     throw new ApiError(res.status, data?.error ?? (res.status >= 502 ? 'database_unavailable' : undefined),
                        data?.detail ?? res.statusText);

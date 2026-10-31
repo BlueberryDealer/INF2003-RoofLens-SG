@@ -3,8 +3,8 @@
 // All test documents use negative / "test:" ids and are deleted at the end.
 //
 //   docker cp database/mongodb/tests/01_schema_checks.js rooflens-mongodb:/tmp/
-//   docker exec rooflens-mongodb mongosh -u rooflens -p change_me --authenticationDatabase admin \
-//       rooflens --quiet --file /tmp/01_schema_checks.js
+//   docker exec rooflens-mongodb sh -c 'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" \
+//       --authenticationDatabase admin "$MONGO_INITDB_DATABASE" --quiet --file /tmp/01_schema_checks.js'
 //
 // Note: mongosh stores a whole number like 1985 as a 32-bit int automatically,
 // so to test the "must be an integer" rule we force a real double with Double().

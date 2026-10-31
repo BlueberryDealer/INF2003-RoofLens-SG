@@ -147,25 +147,21 @@ make it a fair three-way comparison.)
 
 ## Moving the data to the Windows PC
 
-Don't re-run the whole pipeline there; copy the two databases.
-
-The dump files are created **inside** the containers and copied out with
-`docker cp`. (Redirecting with `>` in PowerShell rewrites the output as text and
-corrupts a binary dump.)
+Don't re-run the whole pipeline there; copy the two databases with the admin
+scripts (they keep passwords off the command line and dumps out of the repo).
 
 On the Mac:
 ```bash
-docker exec rooflens-postgres pg_dump -U rooflens -Fc -f /tmp/rooflens.pgdump rooflens
-docker cp rooflens-postgres:/tmp/rooflens.pgdump .
-docker exec rooflens-mongodb mongodump -u rooflens -p change_me --authenticationDatabase admin --db rooflens --archive=/tmp/rooflens.mongo.archive
-docker cp rooflens-mongodb:/tmp/rooflens.mongo.archive .
+python scripts/admin/backup.py          # writes ~/rooflens-backups/<timestamp>/
 ```
-
-On the Windows PC (repo cloned, `.env` created, `docker compose up -d`):
+Copy that `<timestamp>` folder to `~/rooflens-backups/` on the Windows PC (USB,
+OneDrive, ...). Then on the Windows PC (repo cloned, `.env` created,
+`docker compose up -d`, `set_app_password.py` and `create_mongo_app_user.py` run):
 ```bash
-docker cp rooflens.pgdump rooflens-postgres:/tmp/
-docker exec rooflens-postgres pg_restore -U rooflens -d rooflens --clean --if-exists /tmp/rooflens.pgdump
-docker cp rooflens.mongo.archive rooflens-mongodb:/tmp/
-docker exec rooflens-mongodb mongorestore -u rooflens -p change_me --authenticationDatabase admin --drop --archive=/tmp/rooflens.mongo.archive
+python scripts/admin/restore_check.py <timestamp>              # drill: proves it restores
+python scripts/admin/restore_check.py <timestamp> --into-live  # replaces the databases
 ```
+`pg_restore --clean` over the freshly created database does not work here: it
+cannot drop the constraints the yearly partitions inherit (FINDINGS B12), which is
+why `--into-live` restores into a new database and swaps the names.
 Then `python benchmarks/run_benchmark.py --check-only` before the timed run.

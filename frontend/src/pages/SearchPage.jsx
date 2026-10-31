@@ -29,7 +29,7 @@ const SHORT = { w_affordability: 'value', w_mrt: 'MRT', w_schools: 'schools', w_
   w_supermarket: 'supermarket', w_clinic: 'clinic', w_preschool: 'pre-schools' };
 // "Clear all" returns here: every filter open. flat_type '' = all flat types; hub_id '' = no workplace.
 // "More filters" (floors, area, school, for sale) default to off.
-const MORE = { floors: [], area_min: '', area_max: '', school_id: '', school_km: 1, for_sale: false };
+const MORE = { floors: [], area_min: '', area_max: '', school: '', school_km: 1, for_sale: false };
 const DEFAULTS = { flat_type: '', budget_min: 0, budget_max: NO_MAX, min_lease: 0, towns: [], priorities: [], hub_id: '', ...MORE };
 // HDB's floor bands; the API numbers them 1-7.
 const FLOOR_BANDS = ['1st - 5th floor', '6th - 10th floor', '11th - 15th floor', '16th - 20th floor',
@@ -49,7 +49,7 @@ function fromUrl(sp) {
     floors: sp.get('floors') ? sp.get('floors').split(',').map(Number) : [],
     area_min: sp.get('area_min') ? Number(sp.get('area_min')) : '',
     area_max: sp.get('area_max') ? Number(sp.get('area_max')) : '',
-    school_id: sp.get('school_id') || '',
+    school: sp.get('school') || '',
     school_km: Number(sp.get('school_km') || 1),
     for_sale: sp.get('for_sale') === 'true',
   };
@@ -68,7 +68,7 @@ function fromParams(p) {
     floors: p.floor_bands || [],
     area_min: p.area_min ? Number(p.area_min) : '',
     area_max: p.area_max ? Number(p.area_max) : '',
-    school_id: p.school_id ? String(p.school_id) : '',
+    school: p.school || '',
     school_km: p.school_m >= 2000 ? 2 : 1,
     for_sale: !!p.for_sale,
   };
@@ -86,13 +86,13 @@ function toQuery(c) {
   if (c.floors?.length) q.floors = [...c.floors].sort((a, b) => a - b).join(',');
   if (c.area_min) q.area_min = c.area_min;
   if (c.area_max) q.area_max = c.area_max;
-  if (c.school_id) { q.school_id = c.school_id; q.school_km = c.school_km || 1; }
+  if (c.school) { q.school = c.school; q.school_km = c.school_km || 1; }
   if (c.for_sale) q.for_sale = 'true';
   return q;
 }
 
 // How many of the "More filters" are switched on (shown on the button).
-const moreCount = (c) => [c.floors?.length, c.area_min || c.area_max, c.school_id, c.for_sale].filter(Boolean).length;
+const moreCount = (c) => [c.floors?.length, c.area_min || c.area_max, c.school, c.for_sale].filter(Boolean).length;
 
 export default function SearchPage() {
   const [sp, setSp] = useSearchParams();
@@ -105,7 +105,8 @@ export default function SearchPage() {
   const hubs = useApi('/api/hubs');
   const hubName = (id) => (hubs.data || []).find((h) => String(h.hub_id) === String(id))?.name;
   const schools = useApi('/api/schools');
-  const schoolName = (id) => title((schools.data || []).find((x) => String(x.school_id) === String(id))?.name || '');
+  // Schools are referred to by school_key, which stays the same when the data is reloaded.
+  const schoolName = (key) => title((schools.data || []).find((x) => x.school_key === key)?.name || '');
   const query = useMemo(() => toQuery(applied), [applied]);
   // A JevAI answer already holds the ranked results for its filters: show those
   // instead of asking again (which would also log the search twice). Changing any
@@ -290,7 +291,7 @@ export default function SearchPage() {
           )}
           <ol className="ranked">
             {sorted.map((r) => (
-              <ResultCard key={rowKey(r)} r={r} hub={hubName(applied.hub_id)} school={applied.school_id && schoolName(applied.school_id)}
+              <ResultCard key={rowKey(r)} r={r} hub={hubName(applied.hub_id)} school={applied.school && schoolName(applied.school)}
                           active={active === rowKey(r)} onHover={setActive} />
             ))}
           </ol>
@@ -355,10 +356,10 @@ function MoreFilters({ form, update, schools, schoolName, onApply, applied }) {
             </fieldset>
             <fieldset className="span2">
               <legend>Near a primary school</legend>
-              {form.school_id ? (
+              {form.school ? (
                 <div className="chosen">
-                  <strong>{schoolName(form.school_id)}</strong>
-                  <button type="button" className="link" onClick={() => update({ school_id: '' })}>Change</button>
+                  <strong>{schoolName(form.school)}</strong>
+                  <button type="button" className="link" onClick={() => update({ school: '' })}>Change</button>
                 </div>
               ) : (
                 <>
@@ -367,9 +368,9 @@ function MoreFilters({ form, update, schools, schoolName, onApply, applied }) {
                   {matches.length > 0 && (
                     <ul className="option-list school-list" role="listbox" aria-label="Primary schools">
                       {matches.map((x) => (
-                        <li key={x.school_id}>
+                        <li key={x.school_key}>
                           <button type="button" role="option" aria-selected="false"
-                                  onClick={() => { update({ school_id: String(x.school_id) }); setQ(''); }}>{title(x.name)}</button>
+                                  onClick={() => { update({ school: x.school_key }); setQ(''); }}>{title(x.name)}</button>
                         </li>
                       ))}
                     </ul>
@@ -393,7 +394,7 @@ function MoreFilters({ form, update, schools, schoolName, onApply, applied }) {
             <button type="button" className="link" disabled={!n}
                     onClick={() => update({ ...MORE })}>Clear</button>
             <button type="button" onClick={() => { update({ floors: applied.floors, area_min: applied.area_min, area_max: applied.area_max,
-              school_id: applied.school_id, school_km: applied.school_km, for_sale: applied.for_sale }); close(); }}>Cancel</button>
+              school: applied.school, school_km: applied.school_km, for_sale: applied.for_sale }); close(); }}>Cancel</button>
             <button type="button" className="primary" onClick={() => { onApply(form); close(); }}>Apply filters</button>
           </div>
         </div>

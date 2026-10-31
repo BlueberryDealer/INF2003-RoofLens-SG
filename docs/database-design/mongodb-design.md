@@ -20,7 +20,7 @@ the access pattern better, not as a copy of the relational schema:
 | Collection | Owner | Pattern | Documents |
 |---|---|---|---|
 | `block_profiles` | Projection of Postgres (+ review summary) | Extended reference, computed, subset | ~10,000, one per building |
-| `amenities` | Projection of Postgres silver | Polymorphic | ~1,000–1,500 |
+| `amenities` | Projection of Postgres silver | Polymorphic | ~5,100 (7 types) |
 | `market_snapshots` | Projection of Postgres silver | Bucket (one doc per town × type × year) | up to ~7,000 |
 | `reviews` | **MongoDB** | Referenced (one doc per review) | grows with use |
 | `search_events` | **MongoDB** | Time-series + TTL | grows, auto-expires |
@@ -60,6 +60,10 @@ the access pattern better, not as a copy of the relational schema:
   level: "primary", has_primary: true, postal_code: "738907" }
 { _id: "hawker:119478", type: "hawker", name: "Tiong Bahru Market", location: {...},
   status: "Existing", is_open: true, stalls: 83 }
+{ _id: "clinic:15M0211", type: "clinic", name: "Acumed Medical Group", location: {...},
+  hci_code: "15M0211", programmes: ["CDMP", "CHAS"], postal_code: "629117" }      // Postgres migration 030
+{ _id: "supermarket:S02185J000", type: "supermarket", name: "Cold Storage ...", location: {...},
+  licence_no: "S02185J000", postal_code: "530982" }                                 // also: preschool
 { _id: "park:170541", type: "park", name: "...", location: {...},   // a point INSIDE the park
   boundary: { type: "MultiPolygon", ... }, area_ha: 4.6, is_nature_reserve: false }
 ```
@@ -192,7 +196,7 @@ writes only `reviews.*` in `block_profiles`) is enforced by the code, not the se
 - `reviews` and `search_events` are **independent**: they exist only in MongoDB,
   because their variable structure and write volume suit documents better.
 
-## 6. Planned SQL vs NoSQL comparisons
+## 6. SQL vs NoSQL comparisons (measured in benchmarks/FINDINGS.md)
 
 Each pair answers the same question in both databases, for benchmarking:
 
