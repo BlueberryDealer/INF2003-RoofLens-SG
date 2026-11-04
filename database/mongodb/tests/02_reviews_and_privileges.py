@@ -104,7 +104,8 @@ reviews.update_review(app_client, app, user_id=U1, review_id=r1, rating=5)
 check("edit rating 4 -> 5: rating_sum +1", summary()["rating_sum"] == before["rating_sum"] + 7)
 expect_error("editing someone else's review -> 404",
              lambda: reviews.update_review(app_client, app, user_id=U2, review_id=r1, rating=1), status=404)
-check("helpful vote is an atomic $inc", reviews.mark_helpful(app, review_id=r1) == 1)
+check("helpful vote is an atomic $inc", reviews.mark_helpful(app, review_id=r1, user_id=U2) == 1)
+check("the same user voting again does not count twice", reviews.mark_helpful(app, review_id=r1, user_id=U2) == 1)
 check("list_reviews returns both, newest first",
       [r["_id"] for r in reviews.list_reviews(app, block_id=B)][:2] == [r2, r1])
 check("text search finds the review by a word in it",

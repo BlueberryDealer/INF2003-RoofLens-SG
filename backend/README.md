@@ -36,7 +36,17 @@ Open http://localhost:8000/docs for interactive documentation (try every endpoin
 
 ## Tests
 
+Each test file runs the API in-process against the real databases and prints a
+PASS/FAIL line per check (repo root, venv active, both databases loaded):
+
+| Test | Checks | What it proves |
+|---|---|---|
+| `01_read_endpoints.py` | 44 | ranking, filters, JevAI, building pages; MongoDB and PostGIS give the same answers |
+| `02_write_endpoints.py` | 43 | accounts, watchlist, saved searches, reviews: each rule is refused by the database (409, 400, 404) and row-level security keeps users apart |
+| `03_marketplace.py` | 27 | 10 buyers booking one slot at once: exactly one wins; offers and accepting under concurrency |
+| `04_insights.py` | 15 | the OLAP cube equals the live GROUP BY; roll-up and drill-down add up |
+| `05_resilience.py` | 22 | stops each database container and checks the API answers 503 fast, falls back, and recovers (needs Docker) |
+
 ```bash
-python backend/tests/01_read_endpoints.py     # search, buildings, market (19 checks)
-python backend/tests/02_write_endpoints.py    # accounts, watchlist, searches, reviews, analytics
+for t in backend/tests/0*.py; do python "$t" || break; done
 ```

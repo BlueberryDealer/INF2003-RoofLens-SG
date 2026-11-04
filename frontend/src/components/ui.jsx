@@ -68,26 +68,52 @@ export const FACTOR_LABEL = Object.fromEntries(FACTORS.map(([, label, db]) => [d
 // Commute is scored only when the buyer picks a workplace, so its bar is shown only then.
 const WITHOUT_COMMUTE = FACTORS.filter(([key]) => key !== 'commute');
 
-// One thin bar per factor; 50 is neutral (marked), missing data is shown hatched.
-export function ScoreBars({ scores, missing = [], commute = false }) {
-  const gaps = new Set(missing);
+// Factor -> the amenity type in gold.block_amenity_nearest (distances_m of a result).
+const AMENITY_OF = { mrt: 'mrt', schools: 'school', food: 'hawker', green: 'park',
+  supermarket: 'supermarket', clinic: 'clinic', preschool: 'preschool' };
+
+// The measured value behind a score, so "0" reads as "the farthest of these results",
+// not "none nearby": "340 m", "62 years", "3.6% below", "25 min".
+function factValue(key, r) {
+  if (key in AMENITY_OF) return metres(r.distances_m?.[AMENITY_OF[key]]);
+  if (key === 'lease') return r.remaining_lease == null ? '–' : `${r.remaining_lease} years`;
+  if (key === 'commute') return r.commute_min == null ? '–' : `${r.commute_min} min`;
+  if (key === 'affordability') {
+    const p = r.premium_pct;
+    if (p == null) return '–';
+    return Math.abs(p) < 0.05 ? 'in line' : `${Math.abs(p).toFixed(1)}% ${p < 0 ? 'below' : 'above'}`;
+  }
+  return '';
+}
+
+// One thin bar per factor, with the value it was scored on; missing data is shown hatched.
+// Scores are percent ranks among the results of this search: 100 = best of them, 0 = worst.
+export function ScoreBars({ r, count, commute = false }) {
+  const gaps = new Set(r.missing || []);
   const shown = commute ? FACTORS : WITHOUT_COMMUTE;
   return (
-    <dl className="scores">
-      {shown.map(([key, label, db]) => {
-        const gap = gaps.has(db);
-        const v = scores?.[key];
-        return (
-          <div key={key} className={gap ? 'score missing' : 'score'}>
-            <dt>{label}</dt>
-            <dd>
-              <span className="bar"><span style={{ width: `${gap ? 100 : v ?? 0}%` }} /></span>
-              <span className="num">{gap ? '–' : Math.round(v)}</span>
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
+    <>
+      <dl className="scores">
+        {shown.map(([key, label, db]) => {
+          const gap = gaps.has(db);
+          const v = r.scores?.[key];
+          return (
+            <div key={key} className={gap ? 'score missing' : 'score'}>
+              <dt>{label}</dt>
+              <dd>
+                <span className="bar"><span style={{ width: `${gap ? 100 : v ?? 0}%` }} /></span>
+                <span className="num">{gap ? '–' : Math.round(v)}</span>
+                <span className="fact">{gap ? 'no data' : factValue(key, r)}</span>
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      <p className="hint score-note">
+        Each score compares this building with the other {count > 1 ? count - 1 : ''} result{count === 2 ? '' : 's'} of
+        your search: 100 is the best of them, 0 the worst{count <= 3 ? ', so with this few results a score is often 0 or 100' : ''}.
+      </p>
+    </>
   );
 }
 

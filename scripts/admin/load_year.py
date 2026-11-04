@@ -1,7 +1,9 @@
-"""Add (or replace) one year of HDB resale data: the yearly admin task.
+"""Add, replace or remove one year of HDB resale data: the yearly admin task.
 
     python scripts/admin/load_year.py 2027 --file data/raw/resale/<new file>.csv
     python scripts/admin/load_year.py 2025                 # rebuild 2025 from what bronze already has
+    python scripts/admin/load_year.py 1990 --remove        # take 1990 out (kept as an archive table)
+    python scripts/admin/load_year.py 1990 --remove --drop # ... and drop it
 
 Steps (each timed; the first failure stops everything after it):
   1. backup        scripts/admin/backup.py, so the load can be undone   (--no-backup to skip)
@@ -13,6 +15,10 @@ Steps (each timed; the first failure stops everything after it):
                    the visibility map that index-only scans need (cannot run in a procedure)
   5. gold          CALL gold.refresh(true): REFRESH ... CONCURRENTLY, readers never wait
   6. mongodb       scripts/etl/sync_mongo.py, the read model                (--no-sync to skip)
+
+--remove replaces steps 2-4 with CALL silver.remove_resale_year(year) (migration 035):
+the year's partition is detached in milliseconds, then kept as an archive table or
+dropped. The backup, gold refresh and MongoDB sync run as for a load.
 
 The API keeps serving throughout. Readers of the sales table wait only for the
 partition swap in step 3 (milliseconds; benchmarks/bulk_load.py measures it).
@@ -49,10 +55,16 @@ def main() -> None:
                     help="abort if more than this %% of the year's rows fail validation (default 1)")
     ap.add_argument("--no-backup", action="store_true")
     ap.add_argument("--no-sync", action="store_true", help="leave MongoDB alone: no MongoDB backup, no sync")
+    ap.add_argument("--remove", action="store_true", help="remove the year instead of loading it")
+    ap.add_argument("--drop", action="store_true", help="with --remove: drop the year instead of archiving it")
     a = ap.parse_args()
+    if a.drop and not a.remove:
+        ap.error("--drop only goes with --remove")
+    if a.remove and a.file:
+        ap.error("--remove takes no --file")
     t: dict[str, float] = {}
     py = sys.executable
-    print(f"Yearly load: {a.year}")
+    print(f"{'Removing' if a.remove else 'Yearly load:'} {a.year}")
 
     if not a.no_backup:
         try:
@@ -65,6 +77,9 @@ def main() -> None:
             sys.exit(1)
     with connect() as conn:
         conn.autocommit = True
+        if a.remove:
+            remove(conn, a, t)
+            return
         if a.file:
             n = run_step(f"2. bronze: {a.file.name}", t, lambda: load_file(conn, a.file))
             print(f"     {n:,} raw rows")
@@ -92,6 +107,23 @@ def main() -> None:
         print("Quarantined (SELECT * FROM silver.resale_reject WHERE load_year = %d):" % a.year)
         for reason, n, first in rejects:
             print(f"  {n:6,}  {reason}   (first: row {first})")
+
+
+def remove(conn, a, t: dict) -> None:
+    """--remove: detach the year, refresh gold, sync MongoDB (the backup ran before)."""
+    try:
+        with conn.transaction():
+            removed, archive = run_step(f"2. silver: detach partition {a.year}", t, lambda: conn.execute(
+                "CALL silver.remove_resale_year(%s::int, %s::boolean)", (a.year, not a.drop)).fetchone())
+    except Exception as e:                                          # the procedure rolled back
+        print(f"\n  FAILED, nothing was changed:\n    {getattr(e, 'diag', None) and e.diag.message_primary or e}")
+        sys.exit(1)
+    print(f"     {removed:,} rows removed" + (f", kept as {archive}" if archive else ", dropped"))
+    run_step("3. gold: refresh concurrently", t, lambda: conn.execute("CALL gold.refresh(true)"))
+    if not a.no_sync:
+        run_step("4. mongodb: sync the read model", t, lambda: subprocess.run(
+            [sys.executable, str(REPO / "scripts/etl/sync_mongo.py")], check=True, stdout=subprocess.DEVNULL))
+    print(f"\nDone in {sum(t.values()):.1f} s.")
 
 
 if __name__ == "__main__":

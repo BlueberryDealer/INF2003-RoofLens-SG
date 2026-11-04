@@ -15,12 +15,11 @@ import logging
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from starlette.exceptions import HTTPException as StarletteHTTPException
 from psycopg_pool import PoolTimeout
 from pymongo.errors import ConnectionFailure, DuplicateKeyError, OperationFailure, PyMongoError, WriteError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.db import mongo
-
 from app.services.reviews import ReviewError
 
 log = logging.getLogger("rooflens.api")

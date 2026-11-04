@@ -18,7 +18,7 @@ root** (the folder that holds `docker-compose.yml`) unless a step says otherwise
 | 6. Accounts and demo data | database users, demo buyers and sellers | 2 min |
 | 7. Run the application | API and website | 2 min |
 | 8. Using the website | pages and a short demo route | |
-| 9. Admin tasks | backup, restore, point-in-time recovery, yearly load | |
+| 9. Admin tasks | backup, restore, point-in-time recovery, yearly load, removing a year | |
 | 10. Tests | automated checks | |
 | 11. Troubleshooting, stopping and resetting | | |
 
@@ -107,7 +107,7 @@ Wait until both containers show **healthy** (about 30 seconds). Run
 On the first start, Docker does the following automatically:
 
 - creates PostgreSQL and runs every file in `database/postgres/migrations/` in
-  order (001 to 033): schemas, tables, constraints, indexes, views, procedures,
+  order (001 to 035): schemas, tables, constraints, indexes, views, procedures,
   roles and row-level security;
 - creates MongoDB as a one-node replica set (needed for transactions) and runs
   `database/mongodb/setup/01_collections.js`: collections, validators and indexes.
@@ -440,6 +440,19 @@ Options:
 | `--no-backup` | skip step 1 |
 | `--no-sync` | leave MongoDB alone |
 
+### Remove a year of sales
+
+```bash
+python scripts/admin/load_year.py 1990 --remove          # keep it as an archive table
+python scripts/admin/load_year.py 1990 --remove --drop   # or drop it
+```
+
+After a backup, `silver.remove_resale_year` detaches the year's partition in
+milliseconds (no row-by-row DELETE), then gold and MongoDB are refreshed as for a
+load. Kept years are renamed `silver.resale_archive_y<year>_<time>`; the
+application no longer reads them. To bring a year back, load it again from
+bronze: `python scripts/admin/load_year.py 1990`.
+
 ---
 
 ## 10. Tests
@@ -455,12 +468,16 @@ The databases must be loaded and `.env` complete.
 | `python backend/tests/05_resilience.py` | stops each database in turn while the API runs |
 | `python database/mongodb/tests/02_reviews_and_privileges.py` | review transactions and the MongoDB app user's limits |
 
-Database-level tests check constraints, privileges and row-level security. Each
-prints PASS or FAIL per check.
+Run them all in one go: `for t in backend/tests/0*.py; do python "$t" || break; done`.
+
+Database-level tests check constraints, validators, privileges and row-level
+security. Each prints PASS or FAIL per check.
 
 ```bash
 docker exec -i rooflens-postgres psql -U rooflens -d rooflens -q < database/postgres/tests/01_app_security_checks.sql
 docker exec -i rooflens-postgres psql -U rooflens -d rooflens -q < database/postgres/tests/02_marketplace_checks.sql
+docker cp database/mongodb/tests/01_schema_checks.js rooflens-mongodb:/tmp/
+docker exec rooflens-mongodb sh -c 'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_INITDB_DATABASE" --quiet --file /tmp/01_schema_checks.js'
 ```
 
 Windows (PowerShell has no `<`):

@@ -90,10 +90,16 @@ Benchmarks comparing the two must use the same definition.
 { _id: ObjectId(...), block_id: 4021, user_id: 88, rating: 4,
   aspects: { noise: 3, cleanliness: 5 },        // optional, any aspect name
   tags: ["quiet", "near mrt"], text: "...", created_at: ISODate(...),
-  helpful_votes: 2, status: "visible" }
+  helpful_votes: 2, helpful_by: [17, 42], status: "visible" }
 ```
 
 - **Unique index `{user_id, block_id}`:** one review per user per block, enforced by the database.
+- **One helpful vote per user:** the vote is one `findOneAndUpdate` whose filter
+  requires that the user is not yet in `helpful_by` and is not the author, and
+  whose update does `$inc` and `$addToSet` together. A single-document update is
+  atomic, so concurrent clicks are all counted and a repeated click is not.
+  `helpful_by` is never returned by the API; deleting an account takes the
+  user's votes back in the same transaction that deletes their reviews.
 - `{block_id, created_at: -1}` serves "latest reviews for this block" in index order.
 
 ### 2.4 `market_snapshots` (bucket)

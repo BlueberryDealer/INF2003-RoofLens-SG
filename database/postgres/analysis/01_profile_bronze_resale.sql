@@ -1,6 +1,6 @@
 -- Profiling bronze.resale_raw before designing silver.
 --
--- Run:  docker exec -i rooflens-postgres psql -U rooflens -d rooflens < database/postgres/analysis/01_profile_bronze_resale.sql
+-- Run:  docker exec -i rooflens-postgres psql -U rooflens -d rooflens < database/postgres/analysis/01_profile_bronze_resale.sql > docs/database-design/evidence/profile_output.txt
 --
 -- Goal: base the silver schema on what the data ACTUALLY does, not on what we
 -- assume it does. Save the output; the interesting results go in the report.

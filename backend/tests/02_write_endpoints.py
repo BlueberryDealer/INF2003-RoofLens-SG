@@ -88,6 +88,13 @@ with TestClient(app) as c:
         "name": "bad", "params": {"flat_type": "4 ROOM"}}), 400, "invalid_value")
     status_is("same name -> 409", c.post("/api/me/searches", headers=A, json={
         "name": "Tampines 4-room", "params": {"flat_type": "5 ROOM", "budget_max": 1}}), 409)
+    sid = c.get("/api/me/searches", headers=A).json()[0]["search_id"]
+    r = c.patch(f"/api/me/searches/{sid}", headers=A, json={"name": "Tampines 4-room, higher budget",
+                                                              "params": {"flat_type": "4 ROOM", "budget_max": 650000}})
+    check("rename a saved search and change its filters",
+          r.status_code == 200 and r.json().get("params", {}).get("budget_max") == 650000)
+    status_is("update to filters without a budget -> 400 (same JSONB CHECK)",
+              c.patch(f"/api/me/searches/{sid}", headers=A, json={"params": {"flat_type": "4 ROOM"}}), 400)
 
     # ------------------------------------------------------------ Bob vs Ann (row-level security)
     r = c.post("/api/auth/register", json=BOB)
@@ -95,8 +102,9 @@ with TestClient(app) as c:
     check("Bob sees an empty watchlist", c.get("/api/me/watchlist", headers=B).json() == [])
     status_is("Bob cannot delete Ann's watchlist item -> 404",
               c.delete(f"/api/me/watchlist/{b1}/{ft}", headers=B), 404)
-    sid = c.get("/api/me/searches", headers=A).json()[0]["search_id"]
     status_is("Bob cannot delete Ann's saved search -> 404", c.delete(f"/api/me/searches/{sid}", headers=B), 404)
+    status_is("Bob cannot rename Ann's saved search -> 404",
+              c.patch(f"/api/me/searches/{sid}", headers=B, json={"name": "mine now"}), 404)
     check("Ann's data intact", len(c.get("/api/me/watchlist", headers=A).json()) == 1)
 
     # ------------------------------------------------------------ reviews (MongoDB)
@@ -117,6 +125,8 @@ with TestClient(app) as c:
     status_is("Bob cannot edit Ann's review -> 404", c.patch(f"/api/reviews/{rid}", headers=B, json={"rating": 1}), 404)
     status_is("Ann edits her review -> 204", c.patch(f"/api/reviews/{rid}", headers=A, json={"rating": 5}), 204)
     check("helpful vote", c.post(f"/api/reviews/{rid}/helpful", headers=B).json().get("helpful_votes") == 1)
+    check("a second vote by the same user is not counted",
+          c.post(f"/api/reviews/{rid}/helpful", headers=B).json().get("helpful_votes") == 1)
     check("reviews list for the building", any(x["_id"] == rid for x in c.get(f"/api/blocks/{b2}/reviews").json()))
     check("text search", any(x["_id"] == rid for x in c.get("/api/reviews/search", params={"q": "quiet"}).json()))
 

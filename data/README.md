@@ -55,17 +55,28 @@ The clinic and pre-school files are KML conversions (each field sits inside the
 `Description` property); the loader reads them as they are.
 The full order is in `docs/user-manual.md`, section 5.
 
-## Download log
+## Check what was loaded
 
-Record each download here so the report can cite exact versions.
+After section 5 of the user manual, this prints the row counts the report
+quotes. The resale files used for the report run from January 1990 to
+October 2026.
 
-| Dataset | Downloaded on | By | Rows loaded |
-|---|---|---|---|
-| Resale flat prices (all files) | | | |
-| Hawker Centres | | | |
-| LTA MRT Station Exit | | | |
-| CHAS Clinics | | | |
-| Pre-Schools Location | | | |
-| List of Supermarket Licences | | | |
-| Parks | | | |
-| General information of schools | | | |
+```bash
+docker exec -i rooflens-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT 'resale transactions' AS data, count(*) FROM silver.resale_transaction
+UNION ALL SELECT 'buildings', count(*) FROM silver.block
+UNION ALL SELECT 'buildings located (OneMap)', count(*) FROM silver.address_location WHERE location IS NOT NULL
+UNION ALL SELECT amenity_type, count(*) FROM silver.amenity GROUP BY amenity_type
+UNION ALL SELECT 'set aside: ' || dataset, count(*) FROM silver.amenity_reject GROUP BY 1   -- reasons: SELECT * FROM silver.amenity_reject
+ORDER BY 1;
+SQL
+```
+
+| Data | Rows (report run) |
+|---|---|
+| Resale transactions | 988,657 |
+| MRT/LRT exits, hawker centres, parks | 613, 129, 462 |
+| Schools (located by postal code) | 337 |
+| CHAS clinics | 1,192 (1 more set aside: its location is outside Singapore) |
+| Pre-schools | 1,899 |
+| Supermarkets (located by postal code) | 454 of 477 |

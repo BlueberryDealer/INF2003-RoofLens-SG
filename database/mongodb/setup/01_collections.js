@@ -188,6 +188,7 @@ ensureCollection('reviews', {
       text:       { bsonType: 'string', maxLength: 2000 },
       created_at: { bsonType: 'date' },
       helpful_votes: { bsonType: INT, minimum: 0 },
+      helpful_by: { bsonType: 'array', uniqueItems: true, items: { bsonType: INT } },   // who voted (once each)
       status:     { enum: ['visible', 'hidden'] },
     },
   } },

@@ -143,7 +143,8 @@ The indexed `pg_silver` building query, full data, four ways (each on a fresh co
    would test it. It does not affect the scale conclusions, which rest on pages
    and on differences of 10× or more.
 2. **PostGIS `mrt_800m` p95 tail** (1.96 vs median 0.46 ms), on both machines.
-   Likely depends on the input (dense areas with many exits); not yet investigated.
+   Likely depends on the input (dense areas with many exits); left for future work,
+   since it does not change any decision (both engines answer well under 2 ms).
 
 # Part B: development runs (Mac, indicative)
 
@@ -299,8 +300,8 @@ Correct = one winner; clean = every client got a real answer, no errors.
   slots look like conflicts.
 - **Decision:** `app.book_viewing()` takes the slot lock (migration 023), with the
   constraint kept as the guarantee; `app.accept_offer()` keeps `FOR UPDATE`.
-- Mac = x86 emulation (see B7): the correctness columns stand; take the speeds
-  from a Windows run before quoting them (to do: A7).
+- Mac = x86 emulation (see B7): the correctness columns stand on any machine; the
+  speeds are only compared with each other (ratios), never quoted as absolute rates.
 
 ## B9. Partitioning by year (`20261019-150348_..._partitioning.md`, 1990-2026, 38 partitions, n = 30)
 
@@ -390,7 +391,7 @@ What users get when one database is unreachable, and whether the API recovers
 without a restart. Measured by hand in a Linux container (test PostgreSQL, 15
 buildings; MongoDB absent, so "MongoDB down" is the only MongoDB state tested).
 The official version is `backend/tests/05_resilience.py`, which stops and starts
-the real containers; run it on the Windows machine for Part A numbers.
+the real containers; its results on the Mac are in the second table below.
 
 | situation | before | now |
 |---|---|---|
@@ -448,7 +449,7 @@ still served from MongoDB.
 
 Scripts in `scripts/admin/` (`backup.py`, `restore_check.py`, `pitr_drill.py`), run
 here against a 24 MB test database (19,583 rows), so the times show the mechanism,
-not the cost at full size; run them on the full database for the report.
+not the cost at full size. The full-database run (Mac) is in the second table below.
 
 | drill | result |
 |---|---|
@@ -587,7 +588,8 @@ remaining lease equals 99 - (sale year - lease year) on every row but 1, so it i
 derived and not stored. Every silver/app table's candidate keys are listed; each
 non-key attribute depends on a whole key and nothing else (BCNF).
 
-**B. Redundant links.** Of 25 foreign keys, only two have another path to the same
+**B. Redundant links.** Of 25 foreign keys (28 after migrations 028-030 added the commute
+table and three amenity subtypes; re-checked, no new paths), only two have another path to the same
 table: offer.buyer_id and viewing.buyer_id -> app_user, besides offer/viewing ->
 listing -> seller. They reach different people (buyer vs seller): different facts,
 not redundancy.

@@ -98,15 +98,49 @@ function SavedSearches({ searches }) {
       {searches.data?.length === 0 && <p className="hint">Use “Save search profile” on the search page to run a search again later.</p>}
       <ul className="saved">
         {(searches.data || []).map((s) => (
-          <li key={s.search_id}>
-            <span><strong>{s.name}</strong> {typeLabel(s.params.flat_type)}, {priceRange(s.params.budget_min, s.params.budget_max).toLowerCase()}</span>
-            <span className="row">
-              <button type="button" className="primary" onClick={() => run(s.params)}>Run</button>
-              <button type="button" className="danger" onClick={() => remove(s.search_id)}>Delete</button>
-            </span>
-          </li>
+          <SavedSearch key={s.search_id} s={s} onRun={() => run(s.params)} onDelete={() => remove(s.search_id)}
+                       onRenamed={searches.reload} />
         ))}
       </ul>
     </section>
+  );
+}
+
+// One saved search: run it, rename it (PATCH; the database checks the name's length
+// and that it is unique for this user) or delete it.
+function SavedSearch({ s, onRun, onDelete, onRenamed }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(s.name);
+  const [error, setError] = useState(null);
+  const rename = async (e) => {
+    e.preventDefault();
+    try {
+      await api(`/api/me/searches/${s.search_id}`, { method: 'PATCH', body: { name } });
+      setEditing(false); setError(null); onRenamed();
+    } catch (err) {
+      setError(friendly(err));
+    }
+  };
+  if (editing) {
+    return (
+      <li>
+        <form className="row" onSubmit={rename}>
+          <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" maxLength={60} required />
+          <button type="submit" className="primary">Save</button>
+          <button type="button" onClick={() => { setEditing(false); setName(s.name); setError(null); }}>Cancel</button>
+        </form>
+        <Problem error={error} />
+      </li>
+    );
+  }
+  return (
+    <li>
+      <span><strong>{s.name}</strong> {typeLabel(s.params.flat_type)}, {priceRange(s.params.budget_min, s.params.budget_max).toLowerCase()}</span>
+      <span className="row">
+        <button type="button" className="primary" onClick={onRun}>Run</button>
+        <button type="button" onClick={() => setEditing(true)}>Rename</button>
+        <button type="button" className="danger" onClick={onDelete}>Delete</button>
+      </span>
+    </li>
   );
 }

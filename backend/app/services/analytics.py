@@ -12,8 +12,8 @@ The API calls these from /api/search/* (logging) and /api/analytics/* (reading).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Callable
 
 from pymongo.database import Database
 from pymongo.errors import ConnectionFailure

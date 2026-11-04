@@ -225,8 +225,6 @@ main.wide { max-width: none; padding: 0; }
 .results-tools { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
 .inline-label { display: flex; align-items: center; gap: var(--s2); font-size: 0.95rem; }
 .inline-label select { width: auto; }
-.save-search { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
-.save-search input { width: auto; flex: 0 1 220px; }
 
 .ranked { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); }
 .result { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
@@ -258,10 +256,12 @@ main.wide { max-width: none; padding: 0; }
 }
 .breakdown { border-top: 1px solid var(--line); padding: var(--s2) var(--s4); font-size: 0.9rem; }
 .breakdown summary { cursor: pointer; color: var(--primary); }
-.breakdown .scores { margin-top: var(--s2); max-width: 420px; }
+.breakdown .scores { margin-top: var(--s2); max-width: 480px; }
 
 .scores { margin: 0; display: grid; gap: 3px; font-size: 0.8rem; }
-.score { display: grid; grid-template-columns: 9.5em 1fr 1.8em; gap: var(--s2); align-items: center; }
+.score { display: grid; grid-template-columns: 9.5em 1fr 1.8em 5.5em; gap: var(--s2); align-items: center; }
+.score .fact { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.score-note { margin: var(--s2) 0 0; max-width: 480px; font-size: 0.8rem; }
 .score dt { color: var(--muted); white-space: nowrap; }
 .score dd { display: contents; margin: 0; }
 .bar { display: block; height: 7px; background: var(--line); border-radius: 999px; position: relative; overflow: hidden; }

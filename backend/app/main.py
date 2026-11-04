@@ -22,7 +22,6 @@ from app.api import blocks, insights, market, reviews, search, users
 from app.config import settings
 from app.db import mongo, postgres
 
-
 log = logging.getLogger("rooflens.api")
 
 
@@ -40,7 +39,7 @@ async def lifespan(_: FastAPI):
     mongo.client.close()
 
 
-app = FastAPI(title="RoofLens SG API", version="0.1", lifespan=lifespan,
+app = FastAPI(title="RoofLens SG API", version="1.0", lifespan=lifespan,
               description="HDB resale decision support: PostgreSQL + PostGIS and MongoDB.")
 app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins),
                    allow_methods=["*"], allow_headers=["*"])

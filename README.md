@@ -16,7 +16,7 @@ Jordan).
 | Non-relational database | MongoDB 7 (replica set): building profile documents, reviews with transactions, geospatial amenities, time-series search events |
 | API | FastAPI (Python) |
 | Website | React + Vite |
-| Data | data.gov.sg: about 1 million HDB resale transactions (1990 to today), hawker centres, MRT exits, parks, schools. OneMap: geocoding |
+| Data | data.gov.sg: 988,657 HDB resale transactions (1990 to 2026), MRT exits, schools, hawker centres, parks, CHAS clinics, pre-schools, supermarkets. OneMap: geocoding |
 
 ## Run it
 
@@ -49,11 +49,37 @@ Operational data (users, watchlists, listings, viewings, offers, reviews) is
 written directly to the database that owns it and does not pass through these
 layers.
 
+## Where each database feature is in the code
+
+Every rule, query and lock lives in the databases; the API passes parameters and
+turns refusals into HTTP status codes (`backend/app/errors.py`).
+
+| Feature | Where |
+|---|---|
+| Normalised (BCNF) schema, keys, CHECK constraints | `database/postgres/migrations/004`, `006`; users `018`; marketplace `021` |
+| ISA hierarchy (amenity subtypes, disjoint by composite foreign key) | `013`, `030` |
+| Partitioning by year; yearly load with validation, quarantine and partition swap; removing a year | `024`; `027` (`silver.load_resale_year`); `035` (`silver.remove_resale_year`) |
+| B+-tree, partial and GiST indexes | `017` (sales), `021` (one accepted offer), `009`, `013` (PostGIS) |
+| Complex query 1: explainable ranking (CTEs, window functions, LATERAL, PostGIS) | `030` (`gold.rank_blocks`) |
+| Complex query 2: price vs comparable sales (range self-join, median per sale) | `008` (`gold.sale_comparable_premium`) |
+| Complex query 3: OLAP cube (ROLLUP and CUBE in one pass) | `026` (`gold.market_cube`) |
+| Materialised views refreshed after each load | `007`, `008`, `016`, `025`, `026`, `029` (`gold.refresh`) |
+| Concurrency: slot lock and EXCLUDE constraint; `SELECT ... FOR UPDATE` | `023` (`app.book_viewing`), `021` (`app.accept_offer`) |
+| State machines and cascading changes (triggers) | `021` |
+| Security: least-privilege role, row-level security, bcrypt in the database, query time limit | `018`, `021`, `022`, `034` |
+| MongoDB validators, unique, text, 2dsphere and time-series collections | `database/mongodb/setup/01_collections.js` |
+| MongoDB multi-document transactions (review + building summary) | `backend/app/services/reviews.py` |
+| MongoDB aggregation pipelines (`$facet`, `$bucket`, `$objectToArray`, `$lookup`, `$geoNear`) | `backend/app/services/analytics.py`, `backend/app/api/blocks.py` |
+| PostgreSQL to MongoDB read model (extended reference, subset, bucket patterns) | `scripts/etl/sync_mongo.py` |
+| Outages: fast 503, circuit breaker, fallback to the other database | `backend/app/db/postgres.py`, `backend/app/db/mongo.py` |
+| Backup, restore check, point-in-time recovery | `scripts/admin/` |
+| Tests (over 250 checks) and benchmarks | `backend/tests/`, `database/*/tests/`, `benchmarks/` (results in `benchmarks/FINDINGS.md`) |
+
 ## Repository
 
 | Path | Contents |
 |---|---|
-| `database/postgres/migrations/` | the PostgreSQL schema, 001 to 033 (run automatically on first start) |
+| `database/postgres/migrations/` | the PostgreSQL schema, 001 to 035 (run automatically on first start) |
 | `database/postgres/tests/`, `database/mongodb/tests/` | constraint, privilege and row-level security tests |
 | `database/postgres/analysis/` | data profiling queries (evidence in `docs/database-design/evidence/`) |
 | `database/mongodb/setup/` | MongoDB collections, validators and indexes |

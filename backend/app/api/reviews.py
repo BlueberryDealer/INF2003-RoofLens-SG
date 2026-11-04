@@ -67,9 +67,10 @@ def delete_review(review_id: str, user_id: int = Depends(current_user)):
 
 
 @router.post("/reviews/{review_id}/helpful")
-def helpful(review_id: str, _: int = Depends(current_user)):
-    """Atomic $inc on one document: concurrent clicks are never lost."""
-    return {"helpful_votes": reviews.mark_helpful(mongo.db, review_id=review_id)}
+def helpful(review_id: str, user_id: int = Depends(current_user)):
+    """One vote per user, in one atomic update: concurrent clicks are never lost,
+    and a second click by the same user does not count again."""
+    return {"helpful_votes": reviews.mark_helpful(mongo.db, review_id=review_id, user_id=user_id)}
 
 
 @router.get("/reviews/search")
