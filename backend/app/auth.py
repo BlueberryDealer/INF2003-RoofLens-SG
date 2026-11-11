@@ -19,6 +19,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import settings
+from app.db import postgres
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -39,10 +40,21 @@ def _decode(creds: HTTPAuthorizationCredentials | None) -> int | None:
 
 
 def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> int:
-    """For endpoints that need a logged-in user."""
+    """For endpoints that need a logged-in user.
+
+    A valid signature only proves WE issued the token, not that the account still
+    exists: after DELETE /api/me the old token stays valid until it expires. So
+    every protected request also checks the account in Postgres (one primary-key
+    lookup under row-level security) and refuses a deleted account with 401
+    before the endpoint runs - otherwise it could still write, e.g. MongoDB reviews,
+    which Postgres foreign keys cannot guard."""
     user_id = _decode(creds)
     if user_id is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="log in first")
+    with postgres.as_user(user_id) as conn:
+        exists = conn.execute("SELECT 1 FROM app.app_user WHERE user_id = %s", (user_id,)).fetchone()
+    if exists is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="account no longer exists")
     return user_id
 
 
