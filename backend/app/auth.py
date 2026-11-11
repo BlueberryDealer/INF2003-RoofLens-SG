@@ -44,26 +44,34 @@ def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) 
 
     A valid signature only proves WE issued the token, not that the account still
     exists: after DELETE /api/me the old token stays valid until it expires. So
-    every protected request also checks the account in Postgres (one primary-key
-    lookup under row-level security) and refuses a deleted account with 401
+    every protected request also checks the account in Postgres (_account_exists)
+    and refuses a deleted account with 401
     before the endpoint runs - otherwise it could still write, e.g. MongoDB reviews,
     which Postgres foreign keys cannot guard."""
     user_id = _decode(creds)
     if user_id is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="log in first")
-    with postgres.as_user(user_id) as conn:
-        exists = conn.execute("SELECT 1 FROM app.app_user WHERE user_id = %s", (user_id,)).fetchone()
-    if exists is None:
+    if not _account_exists(user_id):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="account no longer exists")
     return user_id
 
 
 def optional_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> int | None:
     """For public endpoints that behave slightly differently when logged in (e.g. search logging).
-    A token that has expired (after token_hours) or is not ours is treated as a visitor: a stale token
-    left in the browser must not break the public search page. Endpoints that need the user still
-    refuse it (current_user)."""
+    A token that has expired (after token_hours), is not ours, or belongs to a deleted account is
+    treated as a visitor: a stale token left in the browser must not break the public search page,
+    and a deleted account's id must not be written into the search log. Endpoints that need the
+    user still refuse it (current_user)."""
     try:
-        return _decode(creds)
+        user_id = _decode(creds)
     except HTTPException:
         return None
+    if user_id is None or not _account_exists(user_id):
+        return None
+    return user_id
+
+
+def _account_exists(user_id: int) -> bool:
+    """One primary-key lookup; row-level security limits it to the user's own row."""
+    with postgres.as_user(user_id) as conn:
+        return conn.execute("SELECT 1 FROM app.app_user WHERE user_id = %s", (user_id,)).fetchone() is not None

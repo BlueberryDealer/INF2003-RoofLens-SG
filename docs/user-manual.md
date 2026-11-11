@@ -52,14 +52,17 @@ contains the data:
 | Folder | Contents |
 |---|---|
 | `data/raw/resale/` | HDB resale flat prices, 1990 to today (data.gov.sg CSVs) |
-| `data/raw/amenities/` | hawker centres, MRT exits, parks (GeoJSON) and schools (CSV) |
-| `data/processed/` | `geocoded_blocks.csv` and `geocoded_schools.csv` (coordinates from OneMap) |
+| `data/raw/amenities/` | `HawkerCentres.geojson`, `LTAMRTStationExit.geojson`, `NParksParks.geojson`, `CHASClinics.geojson`, `PreSchoolsLocation.geojson`, `GeneralInformationOfSchools.csv`, `ListofSupermarketLicences.csv` |
+| `data/processed/` | `geocoded_blocks.csv`, `geocoded_schools.csv` and `geocoded_supermarkets.csv` (coordinates from OneMap) |
+
+Section 5 loads every one of these files. If one is missing, the step that loads
+it stops with "not found".
 
 **From GitHub.** Clone the repository. The data folders are not in git, so
 download the files yourself (`data/README.md` lists each dataset and where it goes), or copy the
 `data/` folder from the submission zip.
 
-You only need to geocode (section 5.3) if `data/processed/` is empty.
+You only need to geocode (sections 5.3 and 5.4) if a file in `data/processed/` is missing.
 
 ---
 
