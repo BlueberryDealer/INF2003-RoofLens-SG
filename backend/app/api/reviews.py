@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 
-from app.auth import current_user
+from app.auth import account_locked, current_user
 from app.db import mongo
 from app.services import analytics, reviews
 
@@ -48,15 +48,17 @@ def add_review(block_id: int, body: ReviewIn, user_id: int = Depends(current_use
     """Transaction: insert the review + update the building's summary.
     Second review by the same user -> 409 (unique index); rating 6 -> 400 (validator);
     unknown building -> 404, and the inserted review is rolled back."""
-    review_id = reviews.add_review(mongo.client, mongo.db, user_id=user_id, block_id=block_id,
-                                   **body.model_dump(exclude_none=True))
+    with account_locked(user_id):           # an account deletion can't slip in before the write
+        review_id = reviews.add_review(mongo.client, mongo.db, user_id=user_id, block_id=block_id,
+                                       **body.model_dump(exclude_none=True))
     return {"review_id": review_id}
 
 
 @router.patch("/reviews/{review_id}", status_code=204)
 def update_review(review_id: str, body: ReviewUpdate, user_id: int = Depends(current_user)):
-    reviews.update_review(mongo.client, mongo.db, user_id=user_id, review_id=review_id,
-                          **body.model_dump(exclude_none=True))
+    with account_locked(user_id):
+        reviews.update_review(mongo.client, mongo.db, user_id=user_id, review_id=review_id,
+                              **body.model_dump(exclude_none=True))
     return Response(status_code=204)
 
 
@@ -70,7 +72,8 @@ def delete_review(review_id: str, user_id: int = Depends(current_user)):
 def helpful(review_id: str, user_id: int = Depends(current_user)):
     """One vote per user, in one atomic update: concurrent clicks are never lost,
     and a second click by the same user does not count again."""
-    return {"helpful_votes": reviews.mark_helpful(mongo.db, review_id=review_id, user_id=user_id)}
+    with account_locked(user_id):           # the vote stores the user id in helpful_by
+        return {"helpful_votes": reviews.mark_helpful(mongo.db, review_id=review_id, user_id=user_id)}
 
 
 @router.get("/reviews/search")

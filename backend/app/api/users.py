@@ -106,13 +106,18 @@ def update_me(body: MeUpdate, user_id: int = Depends(current_user)):
 
 @router.delete("/me", status_code=204, dependencies=[Depends(mongo.require)])
 def delete_me(user_id: int = Depends(current_user)):
-    """Deleting an account spans BOTH databases. MongoDB first (all the user's
-    reviews, in one transaction, keeping building summaries correct); only if that
-    succeeds, the Postgres user, whose watchlist, saved searches, listings, viewings
-    and offers follow by ON DELETE CASCADE. If MongoDB fails, nothing in Postgres
-    is deleted."""
-    reviews.delete_user_reviews(mongo.client, mongo.db, user_id=user_id)
+    """Deleting an account spans BOTH databases, in one Postgres transaction:
+    1. lock the account row (FOR UPDATE). This waits for any MongoDB write still
+       running under auth.account_locked, and makes new ones wait until we finish;
+    2. MongoDB: all the user's reviews and helpful votes, in one transaction,
+       keeping building summaries correct;
+    3. only if that succeeds, the Postgres user, whose watchlist, saved searches,
+       listings, viewings and offers follow by ON DELETE CASCADE.
+    If MongoDB fails, the Postgres transaction rolls back and nothing is deleted.
+    Writes that waited then find the account gone and get 401."""
     with postgres.as_user(user_id) as conn:
+        conn.execute("SELECT 1 FROM app.app_user WHERE user_id = %s FOR UPDATE", (user_id,))
+        reviews.delete_user_reviews(mongo.client, mongo.db, user_id=user_id)
         conn.execute("DELETE FROM app.app_user WHERE user_id = %s", (user_id,))
     return Response(status_code=204)
 

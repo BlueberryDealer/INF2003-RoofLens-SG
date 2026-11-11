@@ -12,6 +12,8 @@ editing a JSON field.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -69,6 +71,25 @@ def optional_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer))
     if user_id is None or not _account_exists(user_id):
         return None
     return user_id
+
+
+@contextmanager
+def account_locked(user_id: int) -> Iterator[None]:
+    """Keep the account from being deleted while a MongoDB write runs inside this block.
+
+    Postgres writes need no such guard: their foreign keys to app.app_user lock the
+    account row. MongoDB writes have nothing pointing back to Postgres, so a deletion
+    landing between current_user's check and the write would leave the write behind.
+    FOR KEY SHARE holds the row until the block ends; DELETE /api/me takes FOR UPDATE
+    on the same row first, so the two wait for each other instead of overlapping:
+    a write already running finishes and is then cleaned up by the deletion, and a
+    write arriving during a deletion waits, finds the account gone and gets 401.
+    The lock blocks only deletion, not other writers or a rename."""
+    with postgres.as_user(user_id) as conn:
+        row = conn.execute("SELECT 1 FROM app.app_user WHERE user_id = %s FOR KEY SHARE", (user_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="account no longer exists")
+        yield
 
 
 def _account_exists(user_id: int) -> bool:
